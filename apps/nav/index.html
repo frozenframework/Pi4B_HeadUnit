@@ -57,6 +57,16 @@
 </nav>
 
 <!-- destination sheet (after long-press) -->
+<!-- route choices: every way there on the map, pick one (nav.js chooseRoute) -->
+<section id="choices" class="panel hidden">
+  <div class="choiceHead"><div class="lbl" data-i18n="nav.opt_title">Choose a route</div><div id="choiceTitle"></div></div>
+  <div id="choiceList"></div>
+  <div class="row choiceBtns">
+    <button id="choiceCancel" class="ghost" data-log="choice_cancel" data-i18n="common.cancel">Cancel</button>
+    <button id="choiceStart" class="primary" data-log="choice_start" data-i18n="nav.opt_start">Start</button>
+  </div>
+</section>
+
 <section id="destSheet" class="panel hidden">
   <div><div id="destName"></div><div id="destSub" class="muted"></div></div>
   <div class="row">

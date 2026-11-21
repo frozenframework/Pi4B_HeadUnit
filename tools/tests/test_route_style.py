@@ -87,12 +87,25 @@ try:
     call("/api/settings", {"routeStyle": "manual"})
     r = call("/api/route", {**body, "quick": True}); assert r["style"] == "manual" and r["styleInfo"]["fastest"] is None
     assert call("/api/settings")["routeStyle"] == "manual"
+    # route choices before Go: every option at once, each with its numbers; the saved style is picked
+    o = call("/api/route/options", body)
+    labels = [x["labels"] for x in o["options"]]
+    f = next(x for x in o["options"] if "fastest" in x["labels"]); m = next(x for x in o["options"] if "manual" in x["labels"])
+    assert f is not m and o["options"].index(f) == 0, labels
+    assert not any("Loop 336" in mm["streets"] for mm in f["maneuvers"]) and any("Loop 336" in mm["streets"] for mm in m["maneuvers"])
+    assert f["stops"] >= 9 and m["stops"] < f["stops"] and m["extra"] > 0 and f["extra"] == 0 and m["style"] == "manual" and f["style"] == "fastest"
+    assert o["options"][o["pick"]] is m or o["options"][o["pick"]]["labels"] == m["labels"], (o["pick"], labels)
+    assert all(x["camsPassed"] is None for x in o["options"]) and not o["cameras"]["known"] and len(f["shape"]) > 2 and f["maneuvers"]
+    assert len({(x["summary"]["length"], x["summary"]["time"]) for x in o["options"]}) == len(o["options"]), "each route once"
+    call("/api/settings", {"routeStyle": "fastest"}); assert call("/api/route/options", body)["pick"] == 0
 finally:
     b.terminate(); b.wait(5)
-print("4) bridge: per route or from the saved setting (Go sheet: Fastest / Less stops); reroutes keep the style")
+print("4) bridge: per route or from the saved setting (Go sheet: Fastest / Less stops); reroutes keep the style;"
+      " route choices list Fastest and Less stops side by side with their stops and extra minutes")
 
 nav = (ROOT / "apps/nav/nav.js").read_text()
-assert "style, quick: reason === 'reroute'" in nav and "$('routeStyle').onclick = toggleStyle" in nav
+assert "quick: reason === 'reroute', avoid" in nav and "$('routeStyle').onclick = toggleStyle" in nav
+assert "chooseRoute(d, keep)" in nav and "/api/route/options" in nav and "state.routeChoice = { style: o.style" in nav
 en = json.loads((ROOT / "apps/common/i18n.json").read_text())["en"]
 assert en["nav.style_fastest"] == "Fastest" and en["nav.style_manual"] == "Less stops"
 print("5) the Go sheet offers Fastest / Less stops")

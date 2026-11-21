@@ -296,7 +296,7 @@ async function setTheme(id, persist = true) {
   await applyUiTheme(state.theme.id);
   if (state.map) {
     state.map.setStyle(`/apps/styles/${state.theme.id}.json`, { diff: false });
-    state.map.once('style.load', () => { addFuelLayer(); addCamLayer(); addRouteLayers(); refreshRoute(); });
+    state.map.once('style.load', () => { addFuelLayer(); addCamLayer(); addChoiceLayers(); addRouteLayers(); refreshRoute(); paintChoices(); });
     resetMarkers();
   }
   if (persist) { state.settings = await saveSettings({ theme: state.theme.id }); }
@@ -394,13 +394,20 @@ async function routeTo(dest, reason = 'new') {
   const t0 = performance.now();
   // the Go button answers at once; "Finding route" only shows if it takes a moment (first route after start-up)
   const busy = setTimeout(() => { toast(t('nav.finding_route'), 60000); $('destGo').disabled = true; }, 350);
-  const style = state.settings?.routeStyle === 'manual' ? 'manual' : 'fastest';    // Fastest / Less stops (bin/hu_route_style.py)
-  const r = await api('/api/route', { json: { from, to: dest.lnglat, heading: state.speed > 3 ? state.heading : null, style, quick: reason === 'reroute',
-    avoid: camsOn() ? state.settings.avoidCameras : 'off' } })
+  // Fastest / Less stops (bin/hu_route_style.py) and the cameras: the saved choice, or - rerouting - what the
+  // route picked on the map was (route choices)
+  const keep = reason === 'reroute' && state.routeChoice;
+  const style = keep ? state.routeChoice.style : state.settings?.routeStyle === 'manual' ? 'manual' : 'fastest';
+  const avoid = keep ? state.routeChoice.avoid : camsOn() ? state.settings.avoidCameras : 'off';
+  const r = await api('/api/route', { json: { from, to: dest.lnglat, heading: state.speed > 3 ? state.heading : null, style, quick: reason === 'reroute', avoid } })
     .catch(() => ({ error: 'route_failed' }));
   clearTimeout(busy); $('destGo').disabled = false;
   if (performance.now() - t0 > 350) hideToast();
   if (r.error) { toast(r.message || t('nav.no_route')); logEvent('route_fail', { reason, err: r.error }); return false; }
+  if (reason !== 'reroute') state.routeChoice = null;
+  return beginRoute(r, dest, reason, t0);
+}
+function beginRoute(r, dest, reason, t0) {
   state.route = { ...r, cum: cumulative(r.shape) };
   state.dest = dest; state.progress = 0; state.offCount = 0; state.spoken.clear(); state.prepIdx = null;
   refreshRoute(); resetMarkers();
@@ -422,10 +429,149 @@ async function routeTo(dest, reason = 'new') {
   return true;
 }
 
+// ------------------------------------------------------------------ route choices (before Go)
+// Go shows every way there on the map at once (bin/hu-bridge.py do_route_options): the fastest, the map's
+// other routes, Less stops and - with plate-camera data - the one around the cameras. The one the saved
+// settings prefer is picked; tap a line, its time on the map or its card to pick another, then Start.
+// While the car is moving, Start goes by itself after a few seconds. Settings > Driving > Route choices
+// off: Go starts the saved choice straight away, as before.
+const CHOICE_WAIT = 10;
+const OPT_LABEL = { fastest: 'nav.opt_fastest', manual: 'nav.opt_manual', alt: 'nav.opt_alt' };
+const LABEL_ORDER = ['fastest', 'manual', 'cams', 'alt'];
+const optTitle = (o, cams) => o.labels.filter(k => k !== 'alt' || o.labels.length === 1).sort((a, b) => LABEL_ORDER.indexOf(a) - LABEL_ORDER.indexOf(b))
+  .map(k => k === 'cams' ? t(cams?.which === 'all' ? 'nav.opt_cams_alpr' : 'nav.opt_cams_flock') : t(OPT_LABEL[k])).join(' · ');
+const meters = (len, units) => len * (units === 'miles' ? 1609.344 : 1000);
+async function chooseRoute(dest, keep = null) {
+  if (state.settings?.routeChoices === false || PREVIEW || SIM) {
+    const ok = await routeTo(dest); if (ok) state.resumeDest = keep; return ok;
+  }
+  const from = state.pos || state.map.getCenter().toArray();
+  const t0 = performance.now();
+  const busy = setTimeout(() => { toast(t('nav.finding_routes'), 60000); $('destGo').disabled = true; }, 350);
+  const r = await api('/api/route/options', { json: { from, to: dest.lnglat, heading: state.speed > 3 ? state.heading : null } })
+    .catch(() => ({ error: 'route_failed' }));
+  clearTimeout(busy); $('destGo').disabled = false;
+  if (performance.now() - t0 > 350) hideToast();
+  if (r.error || !r.options?.length) { toast(r.message || t('nav.no_route')); logEvent('route_fail', { reason: 'choices', err: r.error }); return false; }
+  logEvent('route_choices', { n: r.options.length, ms: Math.round(performance.now() - t0), pick: r.options[r.pick || 0].labels.join('+') });
+  state.choice = { dest, keep, opts: r.options, sel: r.pick || 0, t0, cams: r.cameras, left: CHOICE_WAIT };
+  if (r.options.length === 1) return startChoice();     // only one way there: no need to ask
+  $('destSheet').classList.add('hidden'); closeSheets();
+  paintChoices(true);
+  $('choices').classList.remove('hidden'); document.body.classList.add('choosing');
+  const all = r.options.flatMap(o => o.shape);
+  const b = all.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(all[0], all[0]));
+  state.follow = false;
+  state.map.fitBounds(b, { padding: { left: 400, right: 110, top: 50, bottom: 50 }, duration: 700, pitch: 0, bearing: 0 });
+  clearInterval(state.choiceTimer);
+  state.choiceTimer = setInterval(() => {               // moving: Start counts down; parked: it waits for you
+    const c = state.choice; if (!c) return;
+    if (state.speed > 4) { c.left -= 1; if (c.left <= 0) { startChoice(); return; } } else c.left = CHOICE_WAIT;
+    paintStart();
+  }, 1000);
+  return true;
+}
+function paintStart() {
+  const c = state.choice; if (!c) return;
+  $('choiceStart').textContent = state.speed > 4 ? t('nav.opt_start_in', { n: c.left }) : t('nav.opt_start');
+}
+// the options on the map: picked one on top in the skin's route colours, the others fainter; each with its time
+function choiceGeo() {
+  const c = state.choice; if (!c) return EMPTY_FC;
+  return { type: 'FeatureCollection', features: c.opts.map((o, i) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: o.shape },
+    properties: { i, sel: i === c.sel } })) };
+}
+function addChoiceLayers() {
+  const map = state.map, t = state.theme;
+  if (map.getSource('hu-opts')) return;
+  map.addSource('hu-opts', { type: 'geojson', data: choiceGeo() });
+  const sel = (a, b) => ['case', ['get', 'sel'], a, b];
+  // (zoom has to be the outside of the expression: the picked / other width at each zoom)
+  const w = (k, o) => ['interpolate', ['exponential', 1.5], ['zoom'], 8, sel(3 * k, 3 * o), 13, sel(6 * k, 6 * o), 17, sel(16 * k, 16 * o)];
+  const before = map.getLayer('hu-route-glow') ? 'hu-route-glow' : map.getLayer('roads_labels_minor') ? 'roads_labels_minor' : undefined;
+  map.addLayer({ id: 'hu-opts-casing', type: 'line', source: 'hu-opts', layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': sel(1, 0) },
+    paint: { 'line-color': t.route.casing, 'line-width': w(1.45, 1.2), 'line-opacity': sel(1, 0.8) } }, before);
+  map.addLayer({ id: 'hu-opts-line', type: 'line', source: 'hu-opts', layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': sel(1, 0) },
+    paint: { 'line-color': t.route.color, 'line-width': w(1, 0.75), 'line-opacity': sel(1, 0.5) } }, before);
+  map.addLayer({ id: 'hu-opts-hit', type: 'line', source: 'hu-opts', paint: { 'line-color': '#000', 'line-width': 30, 'line-opacity': 0 } }, before);
+  map.on('click', 'hu-opts-hit', (e) => {
+    if (!state.choice) return;
+    const hits = (e.features || []).map(f => f.properties.i);
+    if (hits.length) pickChoice(hits.includes(state.choice.sel) && hits.length > 1 ? hits.find(i => i !== state.choice.sel) : hits[0]);
+  });
+}
+// where each option's time goes: the part of its line farthest from the other options
+function labelPoint(opts, i) {
+  const sh = opts[i].shape, n = sh.length;
+  const others = opts.filter((_, j) => j !== i).map(o => o.shape.filter((_, k) => k % Math.max(1, Math.floor(o.shape.length / 60)) === 0));
+  let best = sh[Math.floor(n / 2)], bestD = -1;
+  for (let k = Math.floor(n * 0.2); k < Math.ceil(n * 0.8); k += Math.max(1, Math.floor(n / 40))) {
+    const d = Math.min(...others.map(o => Math.min(...o.map(q => hav(sh[k], q)))), Infinity);
+    if (d > bestD) { bestD = d; best = sh[k]; }
+  }
+  return best;
+}
+function paintChoices(first = false) {
+  const c = state.choice; if (!c) return;
+  state.map.getSource('hu-opts')?.setData(choiceGeo());
+  if (first) {
+    (state.choiceMarkers || []).forEach(m => m.remove());
+    state.choiceMarkers = c.opts.map((o, i) => {
+      const el = document.createElement('button'); el.className = 'hu-optlabel'; el.textContent = fmtTime(o.summary.time);
+      el.onclick = (e) => { e.stopPropagation(); pickChoice(i); };
+      return new maplibregl.Marker({ element: el }).setLngLat(labelPoint(c.opts, i)).addTo(state.map);
+    });
+  }
+  state.choiceMarkers?.forEach((m, i) => m.getElement().classList.toggle('sel', i === c.sel));
+  const fastest = Math.min(...c.opts.map(o => o.summary.time));
+  const list = $('choiceList'); list.innerHTML = '';
+  c.opts.forEach((o, i) => {
+    const b = document.createElement('button'); b.className = 'choice' + (i === c.sel ? ' sel' : '');
+    const extra = o.summary.time - fastest;
+    const alpr = c.cams?.which === 'all';
+    const facts = [fmtDist(meters(o.summary.length, o.summary.units), state.units),
+      t(o.stops === 1 ? 'nav.opt_stop_one' : 'nav.opt_stops', { n: o.stops }),
+      o.camsPassed == null ? '' : o.camsPassed === 1 ? t(alpr ? 'nav.opt_cam_one_alpr' : 'nav.opt_cam_one_flock')
+        : t(alpr ? 'nav.opt_cams_n_alpr' : 'nav.opt_cams_n_flock', { n: o.camsPassed })].filter(Boolean);
+    b.innerHTML = `<div class="ctop"><b>${esc(optTitle(o, c.cams))}</b><span class="ctime">${esc(fmtTime(o.summary.time))}</span></div>
+      <div class="csub muted">${esc(facts.join(' · '))}${extra >= 60 ? ` <span class="cextra">${esc(t('nav.opt_slower', { min: Math.round(extra / 60) }))}</span>` : ''}</div>`;
+    b.onclick = () => pickChoice(i);
+    list.appendChild(b);
+  });
+  $('choiceTitle').textContent = c.dest.name || t('nav.opt_title');
+  paintStart();
+}
+function pickChoice(i) {
+  const c = state.choice; if (!c || i == null || i === c.sel) return;
+  c.sel = i; c.left = CHOICE_WAIT; paintChoices();
+  logEvent('route_choice_pick', { pick: c.opts[i].labels.join('+') });
+}
+function clearChoices() {
+  clearInterval(state.choiceTimer); state.choiceTimer = null;
+  (state.choiceMarkers || []).forEach(m => m.remove()); state.choiceMarkers = null;
+  state.choice = null; state.map?.getSource('hu-opts')?.setData(EMPTY_FC);
+  $('choices').classList.add('hidden'); document.body.classList.remove('choosing');
+}
+function startChoice() {
+  const c = state.choice; if (!c) return false;
+  const o = c.opts[c.sel];
+  clearChoices();
+  state.routeChoice = { style: o.style, avoid: o.avoid || 'off' };   // reroutes keep to it
+  logEvent('route_choice_start', { pick: o.labels.join('+'), of: c.opts.length });
+  const ok = beginRoute(o, c.dest, 'new', c.t0);
+  if (ok) state.resumeDest = c.keep;
+  return ok;
+}
+function cancelChoices() {
+  const c = state.choice; clearChoices();
+  if (c) showDest(c.dest);
+  state.follow = true; if (state.pos) camera();
+}
+
 // after Go: Less stops compared with the fastest ("8 fewer stops, 3 min longer"), and the plate cameras
 function routeNote(r) {
   const parts = [], i = r.styleInfo;
-  if (r.style === 'manual' && i) {
+  if (r.style === 'manual' && i && 'fastest' in i) {
     const f = i.fastest;
     parts.push(!f || f.stops <= i.stops ? t('nav.style_same', { n: i.stops })
       : t('nav.style_saved', { n: f.stops - i.stops, min: Math.max(0, Math.round((r.summary.time - f.time) / 60)) }));
@@ -453,7 +599,7 @@ async function toggleStyle() {
 
 function endRoute(arrived = false) {
   logEvent('route_end', { arrived });
-  state.route = null; state.dest = null; state.destMarker?.remove(); state.destMarker = null;
+  state.route = null; state.dest = null; state.destMarker?.remove(); state.destMarker = null; state.routeChoice = null;
   refreshRoute(); clearInterval(state.simTimer);
   document.body.classList.remove('navigating'); $('guide').classList.add('hidden');
   if (arrived) { say(t('nav.arrived'), 'arrived'); toast(t('nav.arrived')); if (state.lastDest) placesApi({ op: 'arrive', ...state.lastDest }).catch(() => {}); }
@@ -706,7 +852,7 @@ async function saveFavorite(d) {                      // the star on the destina
   const label = await choose(t('nav.save_as'), saveAsOptions());
   if (label) await savePlace(label, d);
 }
-function goPlace(p) { closeSheets(); routeTo({ name: p.name, lnglat: p.lnglat }); }
+function goPlace(p) { closeSheets(); chooseRoute({ name: p.name, lnglat: p.lnglat }); }
 
 // Home / Work / ...: set it to where the car is, or find it with search
 async function setLabel(label, existing) {
@@ -1044,13 +1190,15 @@ async function main() {
     // out, and an 'idle' that already happened is never reported again (then no greeting, no start-up time)
     const settled = Promise.race([new Promise(r => state.map.once('idle', r)), new Promise(r => setTimeout(r, 10000))]);
     logEvent('map_load', { ms: Math.round(performance.now() - t0), theme: state.theme.id });
-    addFuelLayer(); addCamLayer(); addRouteLayers(); resetMarkers(); refreshFuel();
+    addFuelLayer(); addCamLayer(); addChoiceLayers(); addRouteLayers(); resetMarkers(); refreshFuel();
     const st = await api('/api/status').catch(() => null);
     if (st && !st.maps.basemap) $('nomaps').classList.remove('hidden');
     state.night = !!st?.night; applyNight();
     if (params.get('route')) {
       const [a, b] = params.get('route').split(';').map(s => s.split(',').map(Number));
-      state.pos = a; await routeTo({ name: 'Preview', lnglat: b }, PREVIEW ? 'preview' : 'new');
+      state.pos = a;
+      if (params.has('choose')) await chooseRoute({ name: params.get('name') || 'Preview', lnglat: b });   // bench: the route choices
+      else await routeTo({ name: 'Preview', lnglat: b }, PREVIEW ? 'preview' : 'new');
       if (PREVIEW) { state.follow = false; const k = +(params.get('progress') || 0.3); const { p, i } = pointAlong(state.route.shape, state.route.cum, state.route.cum.at(-1) * k);
         state.pos = p; state.heading = bearing(state.route.shape[i], state.route.shape[i + 1]); state.progress = i; guide(); refreshRoute(); resetMarkers();
         state.map.jumpTo({ center: p, bearing: state.heading, pitch: 55, zoom: +(params.get('zoom') || 16), padding: { left: 340, top: 60, right: 80, bottom: 0 } }); }
@@ -1092,8 +1240,10 @@ async function main() {
   $('privacyBtn').onclick = togglePrivacy;
   $('destGo').onclick = () => {
     const d = state.pending, keep = d?.fuel && state.route && !state.dest?.fuel ? state.dest : d?.fuel ? state.resumeDest : null;
-    const p = routeTo(d); p.then(ok => { if (ok) state.resumeDest = keep; });
+    chooseRoute(d, keep);
   };
+  $('choiceStart').onclick = startChoice;
+  $('choiceCancel').onclick = cancelChoices;
   $('destFav').onclick = () => saveFavorite(state.pending);
   setupLongPress();
   setupRail();

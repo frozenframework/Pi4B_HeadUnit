@@ -6,6 +6,7 @@ headunit bridge: one small local web service that the Hudiy web apps talk to.
   /maps/basemap.pmtiles     offline map tiles (HTTP range requests)
   /api/gps/stream           live GPS (Server-Sent Events, from gpsd)
   /api/route                offline routing (Valhalla)
+  /api/route/options        every route choice side by side (before Go)
   /api/search               offline place search (SQLite FTS5)
   /api/music/...            iPod / USB library through MPD
   /api/radio/...            AM/FM through RTL-SDR
@@ -83,7 +84,7 @@ DEFAULT_SETTINGS = {"theme": C("DEFAULT_THEME", "neon-overdrive"), "units": "imp
                     "language": system_language(), "lastPos": None,
                     "syncHudiyColors": True, "nightAuto": True, "startOnMap": True, "phoneScreen": "map",
                     "voicePack": "standard", "mapView": "bird", "routeStyle": C("ROUTE_STYLE", "fastest"),
-                    "avoidCameras": C("AVOID_CAMERAS", "off"), "avoidCamerasWhich": "flock",
+                    "avoidCameras": C("AVOID_CAMERAS", "off"), "avoidCamerasWhich": "flock", "routeChoices": True,
                     "dayNight": False, "dayTheme": "sunset-junction", "nightTheme": C("DEFAULT_THEME", "neon-overdrive"),
                     "display": {"level": 100, "auto": True, "day": 100, "night": 45, "method": "auto"}, "radio": {"band": "FM", "FM": 101100, "AM": 740,
                     "presets": {"FM": [], "AM": []}}}
@@ -268,16 +269,30 @@ def decode_polyline6(s):
         coords.append([lon / 1e6, lat / 1e6])
     return coords
 
+def route_request(body):
+    units = "miles" if settings().get("units") == "imperial" else "kilometers"
+    return {"locations": [{"lon": body["from"][0], "lat": body["from"][1], **({"heading": body["heading"], "heading_tolerance": 45} if body.get("heading") is not None else {})},
+                          {"lon": body["to"][0], "lat": body["to"][1]}],
+            "costing": body.get("costing", "auto"), "units": units,
+            "language": LANGS.get(settings().get("language"), {}).get("valhalla") or "en-US",
+            "directions_options": {"units": units}}
+
+def route_payload(trip, shape, units, style, info, cams):
+    """What the map needs to drive a route: the line, the turns, time and distance."""
+    leg = trip["legs"][0]
+    man = [{"instruction": m.get("instruction"), "verbal": m.get("verbal_pre_transition_instruction") or m.get("instruction"),
+            "type": m.get("type"), "length": m.get("length"), "time": m.get("time"), "begin": m.get("begin_shape_index"),
+            "end": m.get("end_shape_index"), "streets": m.get("street_names") or [], "exit": (m.get("sign") or {}).get("exit_number_elements")}
+           for m in leg["maneuvers"]]
+    s = trip["summary"]
+    return {"shape": shape, "maneuvers": man, "summary": {"length": s["length"], "time": s["time"], "units": units}, "style": style, "styleInfo": info,
+            "cameras": cams}
+
 def do_route(body):
     actor = get_actor()
     if actor is None:
         return {"error": "no_routing_data", "message": "Routing data isn't installed yet. See README: Maps."}
-    units = "miles" if settings().get("units") == "imperial" else "kilometers"
-    req = {"locations": [{"lon": body["from"][0], "lat": body["from"][1], **({"heading": body["heading"], "heading_tolerance": 45} if body.get("heading") is not None else {})},
-                         {"lon": body["to"][0], "lat": body["to"][1]}],
-           "costing": body.get("costing", "auto"), "units": units,
-           "language": LANGS.get(settings().get("language"), {}).get("valhalla") or "en-US",
-           "directions_options": {"units": units}}
+    req = route_request(body); units = req["units"]
     # route style (bin/hu_route_style.py): fastest, or "manual" - fewer stops for a stick shift, even if longer
     style = body.get("style") or settings().get("routeStyle", "fastest")
     if not (style == "manual" and req["costing"] == "auto"): style = "fastest"
@@ -298,15 +313,57 @@ def do_route(body):
         trip, shape, info, cams = hu_cameras.avoid(route_fn, req, CAMERAS, avoid)
     else:
         trip, shape, info = route_fn(req)
-    res = {"trip": trip}
-    leg = res["trip"]["legs"][0]
-    man = [{"instruction": m.get("instruction"), "verbal": m.get("verbal_pre_transition_instruction") or m.get("instruction"),
-            "type": m.get("type"), "length": m.get("length"), "time": m.get("time"), "begin": m.get("begin_shape_index"),
-            "end": m.get("end_shape_index"), "streets": m.get("street_names") or [], "exit": (m.get("sign") or {}).get("exit_number_elements")}
-           for m in leg["maneuvers"]]
-    s = res["trip"]["summary"]
-    return {"shape": shape, "maneuvers": man, "summary": {"length": s["length"], "time": s["time"], "units": units}, "style": style, "styleInfo": info,
-            "cameras": cams}
+    return route_payload(trip, shape, units, style, info, cams)
+
+def do_route_options(body):
+    """Every route choice for the map to show side by side before Go: the fastest, Valhalla's other
+    routes, Less stops (bin/hu_route_style.py) and - with plate-camera data - the one around the cameras
+    (bin/hu_cameras.py). Each with its time, distance, stops, turns and cameras passed; routes that turn
+    out the same are shown once with both names. "pick": the one the saved settings would choose."""
+    import hu_route_style as S
+    actor = get_actor()
+    if actor is None:
+        return {"error": "no_routing_data", "message": "Routing data isn't installed yet. See README: Maps."}
+    req = route_request(body); units = req["units"]
+    which = settings().get("avoidCamerasWhich", "flock") if settings().get("avoidCamerasWhich") in ("flock", "all") else "flock"
+    have_cams = CAMERAS.status()["count"] > 0
+    locs = req["locations"]; ends = [(locs[0]["lon"], locs[0]["lat"]), (locs[-1]["lon"], locs[-1]["lat"])]
+    cands = S.candidates(actor, req)
+    opts = []                                            # (key, trip, counts, style, avoid)
+    opts.append(("fastest", cands[0][0], cands[0][1], "fastest", "off"))
+    m = S.best_manual(cands); opts.append(("manual", m[0], m[1], "manual", "off"))
+    for t, c, src in cands[1:]:
+        if src == "alt": opts.append(("alt", t, c, "fastest", "off"))
+    if have_cams and req["costing"] == "auto":
+        def fastest_fn(r):
+            raw = actor.route(json.dumps(r)); t = (json.loads(raw) if isinstance(raw, str) else raw)["trip"]
+            return t, decode_polyline6(t["legs"][0]["shape"]), None
+        try:
+            t, _, _, ci = hu_cameras.avoid(fastest_fn, req, CAMERAS, which)
+            if ci.get("avoided"): opts.append(("cams", t, S.measure(actor, t), "fastest", which))
+        except Exception as e:
+            log.warning("route options: around the cameras: %s", e)
+    out, seen = [], {}
+    fastest_time = cands[0][0]["summary"]["time"]
+    for key, t, c, style, avoid in opts:
+        k = (round(t["summary"]["length"], 2), round(t["summary"]["time"]))
+        if k in seen:
+            o = out[seen[k]]
+            if key not in o["labels"]: o["labels"].append(key)
+            if avoid != "off": o["avoid"] = avoid
+            if style == "manual": o["style"] = "manual"
+            continue
+        if key == "alt" and sum(1 for o in out if "alt" in o["labels"]) >= 2: continue
+        shape = decode_polyline6(t["legs"][0]["shape"])
+        passed = len(sum(CAMERAS.on_route(shape, which, ends), [])) if have_cams else None
+        seen[k] = len(out)
+        out.append({**route_payload(t, shape, units, style, S.info_of(c), None), "labels": [key], "avoid": avoid,
+                    "stops": S.stops(c), "turns": c["left"] + c["right"] + c["uturn"], "camsPassed": passed,
+                    "extra": round(t["summary"]["time"] - fastest_time)})
+    want_style = settings().get("routeStyle", "fastest"); want_cams = settings().get("avoidCameras", "off") != "off"
+    pick = next((i for i, o in enumerate(out) if want_cams and "cams" in o["labels"]), None)
+    if pick is None: pick = next((i for i, o in enumerate(out) if want_style == "manual" and "manual" in o["labels"]), 0)
+    return {"options": out, "pick": pick, "cameras": {"which": which, "known": have_cams}}
 
 # ---------------------------------------------------------------- diagnostics bundles (bin/hu-diag.sh --bundle)
 DIAG_DIR = Path(C("DIAG_DIR", "/var/lib/headunit/diag"))
@@ -447,6 +504,16 @@ async def route(request):
     usage("route", ms=int((time.time() - t0) * 1000), ok="error" not in out, style=out.get("style"),
           stops=(out.get("styleInfo") or {}).get("stops"), cams=(out.get("cameras") or {}).get("passed"),
           avoided=(out.get("cameras") or {}).get("avoided"))
+    return web.json_response(out)
+
+async def route_options(request):
+    body = await request.json()
+    t0 = time.time()
+    try:
+        out = await asyncio.get_running_loop().run_in_executor(None, do_route_options, body)
+    except Exception as e:
+        out = {"error": "route_failed", "message": str(e)[:300]}
+    usage("route_options", ms=int((time.time() - t0) * 1000), ok="error" not in out, n=len(out.get("options", [])))
     return web.json_response(out)
 
 # ---------------------------------------------------------------- offline search
@@ -1530,6 +1597,7 @@ def make_app():
     app.router.add_route("*", "/api/phone/{what}", phone_api)
     app.router.add_get("/api/gps/stream", gps_stream)
     app.router.add_post("/api/route", route)
+    app.router.add_post("/api/route/options", route_options)
     app.router.add_get("/api/search", search)
     app.router.add_route("*", "/api/fuel", fuel_api)
     app.router.add_route("*", "/api/cameras", cameras_api)

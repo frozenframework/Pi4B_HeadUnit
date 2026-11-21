@@ -142,6 +142,14 @@ house numbers mapped in OpenStreetMap exactly, others estimated between their ne
 the street. `--no-addresses` leaves addresses out for a smaller download. A run that stops after the
 routing graph is built reuses it next time, so adding addresses later only rebuilds search.
 
+**Route choices:** after Go, every way there is drawn on the map at once - the fastest, the map's other
+routes, *Less stops* and, with plate-camera data, the one with the fewest cameras - each with its time
+on its line and a card on the left (time, distance, stops, cameras, minutes longer than the fastest).
+The one your saved settings prefer is picked; tap a line, its time or its card to pick another, then
+**Start**. While the car is moving, Start goes by itself after 10 seconds. Routes that turn out the same
+are shown once with both names, and reroutes keep to the kind of route you picked.
+*Settings → Driving → Route choices* off makes Go start right away, as before.
+
 **Route style:** the Go sheet has a **Fastest / Less stops** button (it's remembered, and reroutes keep
 it). *Less stops* is for a stick shift: it compares the fastest route and its alternatives with routes
 that avoid turns and prefer highways, counts the traffic lights, the likely stops (entering or crossing

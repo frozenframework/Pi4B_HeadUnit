@@ -183,3 +183,27 @@ body[data-app="nav"] { position: fixed; inset: 0 0 0 var(--rail); height: auto; 
 #routeStyle svg, #privacyBtn svg { width: 26px; height: 26px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #privacyBtn.on { color: var(--warn); border-color: var(--warn); }
 #routeStyle.on { color: var(--accent); border-color: var(--accent); }
+
+/* route choices (nav.js chooseRoute): the list on the left, each option's time on its line */
+#choices { position: absolute; left: 10px; top: 10px; bottom: 10px; width: 370px; z-index: 6; padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 8px; }
+#choices .choiceHead { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+#choices .lbl { font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+#choiceTitle { font-size: 21px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#choiceList { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+#choiceList .choice { display: block; width: 100%; text-align: left; padding: 7px 12px; min-height: 64px; flex-shrink: 0; border: 2px solid transparent;
+  background: color-mix(in srgb, var(--bg) 70%, transparent); }
+#choiceList .choice.sel { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--panel)); }
+#choiceList .ctop { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 18px; }
+#choiceList .ctop b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#choiceList .ctime { font-size: 22px; font-weight: 700; white-space: nowrap; }
+#choiceList .choice.sel .ctime { color: var(--accent); }
+#choiceList .csub { font-size: 15px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#choiceList .cextra { color: var(--warn); white-space: nowrap; }
+.choiceBtns { gap: 10px; }
+.choiceBtns button { flex: 1; min-height: 58px; font-size: 22px; }
+.hu-optlabel { padding: 4px 10px; border-radius: 14px; font-size: 17px; font-weight: 700; min-height: 0; cursor: pointer;
+  background: var(--panel); color: var(--muted); border: 2px solid var(--muted); box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+.hu-optlabel.sel { color: var(--bg); background: var(--accent); border-color: var(--accent); z-index: 2; }
+body.choosing #guide, body.choosing #destSheet { display: none !important; }
+body.choosing #speedo { left: 392px; }

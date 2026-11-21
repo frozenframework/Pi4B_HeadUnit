@@ -135,6 +135,10 @@ try:
     assert r["cameras"]["avoided"] == 1 and r["cameras"]["passed"] == 0 and any("Loop 336" in m["streets"] for m in r["maneuvers"]), r["cameras"]
     call("/api/settings", {"avoidCameras": "flock"})
     r = call("/api/route", {**body, "style": "manual"}); assert r["cameras"]["passed"] == 0 and r["style"] == "manual", "with Less stops too"
+    o = call("/api/route/options", body)                  # route choices: the way around the cameras is one, and picked
+    f = o["options"][0]; c = next(x for x in o["options"] if "cams" in x["labels"])
+    assert "fastest" in f["labels"] and f["camsPassed"] == 1 and c["camsPassed"] == 0 and c["avoid"] == "flock" and o["cameras"]["known"]
+    assert o["options"][o["pick"]] is c or o["options"][o["pick"]]["labels"] == c["labels"], [x["labels"] for x in o["options"]]
     v = call("/api/cameras?bbox=-95.6,30.2,-95.4,30.4"); assert len(v["features"]) == 1, "Flock only, as set"
     assert len(call("/api/cameras?bbox=-95.6,30.2,-95.4,30.4&which=all")["features"]) == 2
     r = call("/api/cameras", {"op": "update"}); assert r["ok"]
@@ -148,8 +152,8 @@ finally:
 print("6) bridge: per route or as set (with Less stops too); camera icons for the map's view; Update from Settings")
 
 nav = (ROOT / "apps/nav/nav.js").read_text()
-assert "avoid: camsOn() ? state.settings.avoidCameras : 'off'" in nav and "$('privacyBtn').onclick = togglePrivacy" in nav
-assert "addFuelLayer(); addCamLayer(); addRouteLayers();" in nav
+assert "camsOn() ? state.settings.avoidCameras : 'off'" in nav and "$('privacyBtn').onclick = togglePrivacy" in nav
+assert "addFuelLayer(); addCamLayer(); addChoiceLayers(); addRouteLayers();" in nav
 print("7) the Go sheet has Avoid Flock next to Fastest / Less stops; the cameras show on the map while it's on")
 del actor; import gc; gc.collect()
 print("cameras: all tests passed")

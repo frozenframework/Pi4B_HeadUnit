@@ -46,33 +46,50 @@ def score(time_s, c, w=WEIGHTS):
 
 def stops(c): return c["signal"] + c["stop"]
 
-def plan(actor, req, quick=False):
-    """The fewer-stops route for a Valhalla route request (two locations). Returns (trip, info):
-    info = {stops, signals, turns, fastest: {time, stops}} for the screen."""
+def measure(actor, trip):
+    """{signal, stop, left, right, uturn} for one Valhalla trip (its edges walked with trace_attributes)."""
+    leg = trip["legs"][0]
+    try:
+        ta = json.loads(actor.trace_attributes(json.dumps({"encoded_polyline": leg["shape"], "shape_format": "polyline6", "costing": "auto",
+                                                           "shape_match": "edge_walk", "filters": {"attributes": ATTRS, "action": "include"}})))
+        edges = ta.get("edges", [])
+    except Exception:
+        edges = []
+    return count(edges, leg["maneuvers"])
+
+def candidates(actor, req, quick=False):
+    """Every route worth comparing, each once: [(trip, counts, source)], the fastest first. source:
+    "fastest", "alt" (Valhalla's alternatives to it) or "manual" (asked for with fewer turns, highways)."""
     def ask(costing_options, alternates):
         r = json.loads(actor.route(json.dumps({**req, "costing_options": {"auto": costing_options} if costing_options else {},
                                                 "alternates": alternates})))
         return [r["trip"]] + [a["trip"] for a in r.get("alternates", [])]
     trips = []
-    if not quick: trips += ask(None, 2)                  # the fastest first (a reroute while driving skips it)
-    trips += ask(MANUAL_COSTING, 1 if quick else 2)
-    seen, cands = set(), []
-    for t in trips:
+    if not quick:                                        # the fastest first (a reroute while driving skips it)
+        got = ask(None, 2); trips += [(got[0], "fastest")] + [(t, "alt") for t in got[1:]]
+    trips += [(t, "manual") for t in ask(MANUAL_COSTING, 1 if quick else 2)]
+    seen, out = set(), []
+    for t, src in trips:
         key = (round(t["summary"]["length"], 2), round(t["summary"]["time"]))
         if key in seen: continue
         seen.add(key)
-        leg = t["legs"][0]
-        try:
-            ta = json.loads(actor.trace_attributes(json.dumps({"encoded_polyline": leg["shape"], "shape_format": "polyline6", "costing": "auto",
-                                                               "shape_match": "edge_walk", "filters": {"attributes": ATTRS, "action": "include"}})))
-            edges = ta.get("edges", [])
-        except Exception:
-            edges = []
-        cands.append((t, count(edges, leg["maneuvers"])))
+        out.append((t, measure(actor, t), src))
+    return out
+
+def best_manual(cands):
+    """The lowest "time + stops" score among the candidates no more than MAX_EXTRA longer than the first."""
+    limit = cands[0][0]["summary"]["time"] * (1 + MAX_EXTRA)
+    return min((c for c in cands if c[0]["summary"]["time"] <= limit), key=lambda c: score(c[0]["summary"]["time"], c[1]))
+
+def info_of(c, fastest=None):
+    return {"stops": stops(c), "signals": c["signal"], "turns": c["left"] + c["right"] + c["uturn"],
+            **({"fastest": fastest} if fastest is not None else {})}
+
+def plan(actor, req, quick=False):
+    """The fewer-stops route for a Valhalla route request (two locations). Returns (trip, info):
+    info = {stops, signals, turns, fastest: {time, stops}} for the screen."""
+    cands = candidates(actor, req, quick)
+    t, c, _ = best_manual(cands)
     fastest = cands[0]
-    limit = fastest[0]["summary"]["time"] * (1 + MAX_EXTRA)
-    best = min((c for c in cands if c[0]["summary"]["time"] <= limit), key=lambda c: score(c[0]["summary"]["time"], c[1]))
-    t, c = best
-    return t, {"stops": stops(c), "signals": c["signal"], "turns": c["left"] + c["right"] + c["uturn"],
-               "fastest": {"time": round(fastest[0]["summary"]["time"]), "stops": stops(fastest[1])} if not quick else None,
+    return t, {**info_of(c), "fastest": {"time": round(fastest[0]["summary"]["time"]), "stops": stops(fastest[1])} if not quick else None,
                "candidates": len(cands)}
