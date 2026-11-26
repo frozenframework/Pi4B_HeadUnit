@@ -135,4 +135,8 @@ assert 'run_helper, "rotate", str(deg)' in bridge and '"--transform", t' in brid
 theme = (ROOT / "apps/theme/theme.js").read_text()
 assert "api('/api/system', { json: { rotate: next } })" in theme and 'id="rotateBtn"' in (ROOT / "apps/theme/index.html").read_text()
 print("7) Settings > Display > Screen rotation: 0 / 90 / 180 / 270, checked by the root helper, kept and applied at once")
+css = (ROOT / "apps/theme/theme.css").read_text(); js = (ROOT / "apps/theme/theme.js").read_text()
+assert "#side button { flex: 0 0 auto; min-height: 58px" in css and "#side #exitBtn { position: sticky" in css and ".more-below" in css
+assert "scrollCue(document.querySelector('main')); scrollCue($('side'))" in js and "main.scrollTop = 0" in js
+print("8) Settings: bigger menu buttons and rows, both columns scroll (Back to map stays on top), the edge fades where there's more")
 print("display: all tests passed")

@@ -109,3 +109,29 @@ input[type=range]::-moz-range-thumb { width: 40px; height: 40px; border-radius: 
 #ttResult { position: absolute; z-index: 2; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 16px 20px; max-width: 760px; display: flex; flex-direction: column; gap: 12px; }
 #ttText { font-size: 21px; }
 #ttResult .row { gap: 10px; flex-wrap: wrap; }
+
+/* ---- roomier, scrollable settings (1280x400 car screen): big touch targets, both columns scroll,
+   a visible scroll bar, and the edge fades when there's more above / below (theme.js scrollCue) */
+body { grid-template-columns: 240px minmax(0, 1fr); }
+#side { overflow-y: auto; overscroll-behavior: contain; gap: 8px; padding: 8px; }
+#side button { flex: 0 0 auto; min-height: 58px; font-size: 20px; }
+#side #exitBtn { position: sticky; top: 0; z-index: 1; min-height: 62px; }
+main { overscroll-behavior: contain; padding-bottom: 28px; scroll-padding-bottom: 28px; }
+#side, main { scrollbar-width: thin; scrollbar-color: var(--accent) transparent; -webkit-overflow-scrolling: touch; }
+#side::-webkit-scrollbar, main::-webkit-scrollbar { width: 8px; display: block; }
+#side::-webkit-scrollbar-thumb, main::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--accent) 70%, transparent); border-radius: 4px; }
+#side::-webkit-scrollbar-track, main::-webkit-scrollbar-track { background: transparent; }
+.opt { min-height: 96px; padding: 12px 0; gap: 16px; }
+.opt button, .opt .sw { min-height: 64px; padding: 0 20px; }
+.opt .row { gap: 12px; }
+.srow { min-height: 86px; }
+.more-below { -webkit-mask-image: linear-gradient(#000 calc(100% - 56px), transparent); mask-image: linear-gradient(#000 calc(100% - 56px), transparent); }
+.more-above { -webkit-mask-image: linear-gradient(transparent, #000 56px); mask-image: linear-gradient(transparent, #000 56px); }
+.more-above.more-below { -webkit-mask-image: linear-gradient(transparent, #000 56px, #000 calc(100% - 56px), transparent);
+  mask-image: linear-gradient(transparent, #000 56px, #000 calc(100% - 56px), transparent); }
+.opt > div:first-child { flex: 1 1 auto; min-width: 0; }
+.opt > button, .opt > .row { flex-shrink: 0; }
+/* the menu keeps "Back to map" on top: only its bottom edge fades, and the button hides what scrolls under it */
+#side.more-above { -webkit-mask-image: none; mask-image: none; }
+#side.more-above.more-below { -webkit-mask-image: linear-gradient(#000 calc(100% - 56px), transparent); mask-image: linear-gradient(#000 calc(100% - 56px), transparent); }
+#side #exitBtn { box-shadow: 0 -10px 0 2px var(--panel); }

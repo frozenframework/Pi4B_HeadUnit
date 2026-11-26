@@ -24,8 +24,23 @@ async function exitSettings() {
   setTimeout(() => { if (document.visibilityState === 'visible') toMap(); }, 1500);
 }
 
+// a column that can scroll fades at the edge where there's more (above / below)
+function scrollCue(el) {
+  const f = () => {
+    el.classList.toggle('more-above', el.scrollTop > 4);
+    el.classList.toggle('more-below', el.scrollTop + el.clientHeight < el.scrollHeight - 4);
+  };
+  el.addEventListener('scroll', f, { passive: true });
+  new ResizeObserver(f).observe(el);
+  new MutationObserver(() => requestAnimationFrame(f)).observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+  f(); return f;
+}
+let mainCue = null;
 function page(id) {
+  const main = document.querySelector('main'); if (main) main.scrollTop = 0;      // each page starts at its top
   document.querySelectorAll('.page').forEach(p => p.classList.toggle('hidden', p.id !== id));
+  document.querySelector(`#side [data-page="${id}"]`)?.scrollIntoView({ block: 'center' });
+  requestAnimationFrame(() => mainCue?.());
   document.querySelectorAll('[data-page]').forEach(b => b.classList.toggle('on', b.dataset.page === id));
   ({ maps, about, display, updates, region, dev })[id]?.();
   if (id === 'dev') { contactsInfo(); gpsInfo(); touchInfo(); }
@@ -525,6 +540,7 @@ function askGoBack(v, cur) {
   $('update').onclick = async () => { const r = await api('/api/maps/update', { json: {} }); toast(r.message || ''); setTimeout(mapProgress, 1500); };
   $('updCheck').onclick = async () => { const r = await api('/api/update/check', { json: {} }); toast(r.message || ''); setTimeout(updates, 2000); };
   $('exitBtn').onclick = exitSettings;
+  mainCue = scrollCue(document.querySelector('main')); scrollCue($('side'));
   wireVoice(); wireSkins(); cards(); switches(); wireDisplay(); followTheme((s) => { S = s; cards(); }); wireRegion(); wireDev(); wireContacts(); wireDiag(); wireCams(); page(new URLSearchParams(location.search).get('page') || 'skins');
   setInterval(() => { if (!$('maps').classList.contains('hidden')) mapProgress(); }, 2000);
   setInterval(() => { if ((contactsBusy && !$('maps').classList.contains('hidden')) || !$('dev').classList.contains('hidden')) contactsInfo(); }, 1500);
