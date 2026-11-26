@@ -28,7 +28,7 @@ function page(id) {
   document.querySelectorAll('.page').forEach(p => p.classList.toggle('hidden', p.id !== id));
   document.querySelectorAll('[data-page]').forEach(b => b.classList.toggle('on', b.dataset.page === id));
   ({ maps, about, display, updates, region, dev })[id]?.();
-  if (id === 'dev') { contactsInfo(); gpsInfo(); }
+  if (id === 'dev') { contactsInfo(); gpsInfo(); touchInfo(); }
 }
 // Day and night skins: with the switch on, the cards pick the skin for the selected slot (day or night);
 // the bridge changes skins at sunrise and sunset (bin/hu_sun.py), using the GPS position.
@@ -108,6 +108,69 @@ async function display() {
     ? [t('set.dim_status', { label: st.label, pct: st.applied }), st.night ? t('set.lights_on') : t('set.lights_off'), st.min ? t('set.lowest', { pct: st.min }) : ''].filter(Boolean).join(' · ')
     : t('set.dim_starting');
 }
+// ---- Touch test (Settings > Developer; bin/hu_touch.py): five targets, each tap's miss; what's wrong and
+// a one-tap fix (touch calibration kept, labwc applies it at once). The result goes to the diagnostics.
+const TT_POINTS = [[0.08, 0.15], [0.92, 0.15], [0.92, 0.85], [0.08, 0.85], [0.5, 0.5]];
+let tt = null;
+function ttTarget() {
+  const [x, y] = TT_POINTS[tt.i];
+  Object.assign($('ttTarget').style, { left: `${x * 100}%`, top: `${y * 100}%`, display: 'block' });
+  $('ttHint').textContent = t('set.touch_tap', { n: tt.i + 1, of: TT_POINTS.length });
+  clearTimeout(tt.timer); tt.timer = setTimeout(() => ttNext(null), 10000);   // a tap that never arrives (landed off this page)
+}
+function touchTest() {
+  tt = { i: 0, points: [], fix: null };
+  $('touchTest').classList.remove('hidden'); $('ttResult').classList.add('hidden');
+  document.querySelectorAll('.ttDot').forEach(d => d.remove());
+  ttTarget();
+}
+function ttNext(e) {
+  if (!tt || tt.i >= TT_POINTS.length) return;
+  const [x, y] = TT_POINTS[tt.i], vw = innerWidth, vh = innerHeight;
+  if (e) {
+    // in screen coordinates (the app may not fill the whole screen): the page's place on it from the tap itself
+    const offX = e.screenX - e.clientX, offY = e.screenY - e.clientY, W = screen.width || vw, H = screen.height || vh;
+    tt.points.push({ tx: (offX + x * vw) / W, ty: (offY + y * vh) / H, ox: e.screenX / W, oy: e.screenY / H });
+    const d = document.createElement('div'); d.className = 'ttDot'; d.style.left = `${e.clientX}px`; d.style.top = `${e.clientY}px`; $('touchTest').appendChild(d);
+  }
+  tt.i += 1;
+  if (tt.i < TT_POINTS.length) { ttTarget(); return; }
+  clearTimeout(tt.timer); $('ttTarget').style.display = 'none'; $('ttHint').textContent = '';
+  ttResult();
+}
+const TT_WORDS = { turned_90: 'set.touch_turned', turned_270: 'set.touch_turned', turned_180: 'set.touch_upside', mirrored_lr: 'set.touch_mirrored',
+  mirrored_ud: 'set.touch_mirrored', swapped: 'set.touch_swapped', swapped_turned: 'set.touch_swapped', shifted: 'set.touch_shifted' };
+async function ttResult() {
+  const r = await api('/api/touch', { json: { points: tt.points, width: screen.width || innerWidth, height: screen.height || innerHeight } }).catch(() => null);
+  logEvent('touch_test', { verdict: r?.verdict, miss: r?.miss_px });
+  tt.fix = r?.matrix || null;
+  $('ttText').textContent = !r ? t('set.touch_failed') : r.verdict === 'ok' ? t('set.touch_ok', { px: r.miss_px })
+    : r.verdict === 'not_enough' ? t('set.touch_not_enough') : t(TT_WORDS[r.verdict] || 'set.touch_shifted', { px: r.miss_px });
+  $('ttFix').classList.toggle('hidden', !tt.fix);
+  $('ttResult').classList.remove('hidden');
+  touchInfo();
+}
+async function ttApply(what) {
+  const r = await api('/api/touch', { json: { apply: what } }).catch(() => ({ ok: false }));
+  toast(r.ok ? t(what === 'reset' ? 'set.touch_reset_done' : 'set.touch_fixed') : (r.error || t('set.touch_failed')), 5000);
+  if (r.ok && what !== 'reset') touchTest();             // check it straight away
+  touchInfo();
+}
+async function touchInfo() {
+  const r = await api('/api/touch').catch(() => null); if (!r) return;
+  const dev = (r.devices || []).map(d => d.name).join(', ');
+  const last = r.last?.at ? t(r.last.verdict === 'ok' ? 'set.touch_last_ok' : 'set.touch_last_off', { px: r.last.miss_px ?? '?' }) : '';
+  $('touchInfo').textContent = [dev || t('set.touch_none'), last].filter(Boolean).join(' · ');
+}
+function wireTouchTest() {
+  $('touchTestBtn').onclick = touchTest;
+  $('touchTest').addEventListener('pointerdown', (e) => { if (tt && tt.i < TT_POINTS.length && !e.target.closest('#ttResult')) { e.preventDefault(); ttNext(e); } });
+  $('ttAgain').onclick = touchTest;
+  $('ttFix').onclick = () => tt?.fix && ttApply(tt.fix);
+  $('ttReset').onclick = () => ttApply('reset');
+  $('ttClose').onclick = () => { $('touchTest').classList.add('hidden'); tt = null; };
+}
+
 // ---- Screen rotation (bin/hu-system.sh rotate: kept; the bridge turns the running screen at once)
 let rotBusy = false;
 async function rotation(st) {
@@ -126,7 +189,7 @@ async function rotateNext() {
   rotation({ rotate: next });
 }
 function wireDisplay() {
-  $('rotateBtn').onclick = rotateNext;
+  $('rotateBtn').onclick = rotateNext; wireTouchTest();
   $('dimAuto').onclick = async () => { S = await saveSettings({ display: { auto: !(S.display?.auto ?? true) } }); display(); };
   for (const k of ['level', 'day', 'night']) {
     const el = $(k);

@@ -41,3 +41,4 @@ pip:pyvalhalla==3.9.1
 pip:piper-tts==1.8.0
 gcc
 libc6-dev
+libinput-tools

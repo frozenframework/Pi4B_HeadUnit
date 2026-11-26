@@ -40,6 +40,15 @@ report() {
   echo "desktop screen layout (kanshi):"; sed 's/^/  /' "$H/.config/kanshi/config" 2>&1
   grep -o 'mapToOutput="[^"]*"' "$H/.config/labwc/rc.xml" 2>/dev/null | sed 's/^/touch: /'
   [ -f "$B/display.txt.done" ] && echo "last screen switch from the SD card: $(cat "$B/display.txt.done")"
+  sec "touch"
+  python3 /opt/headunit/bin/hu_touch.py devices 2>&1
+  for d in /dev/input/event*; do p=$(udevadm info -q property -n "$d" 2>/dev/null) || continue
+    echo "$p" | grep -qE '^ID_INPUT_(TOUCHSCREEN|TABLET)=1' || continue
+    echo "$(basename "$d"): $(echo "$p" | grep -E '^(ID_INPUT_TOUCHSCREEN|ID_INPUT_TABLET|ID_INPUT_MOUSE|ID_VENDOR_ID|ID_MODEL_ID|ID_MODEL|LIBINPUT_CALIBRATION_MATRIX)=' | tr '\n' ' ')"; done
+  command -v libinput >/dev/null && libinput list-devices 2>/dev/null | awk 'BEGIN{RS=""; ORS="\n"} /Capabilities:[^\n]*touch/' | grep -E "^(Device|Kernel|Id|Capabilities|Calibration|Size):" | head -20
+  grep -oE '<touch [^>]*>|<calibrationMatrix>[^<]*</calibrationMatrix>' "$H/.config/labwc/rc.xml" 2>/dev/null | sed 's/^/labwc: /'
+  grep -E '^(DISPLAY_ROTATE|MONITOR_ROTATE|DISPLAY_TOUCH_MATRIX)=' /etc/headunit/headunit.conf 2>/dev/null
+  echo "last touch test (Settings > Developer): $(cat "$H/.config/headunit/touch-test.json" 2>/dev/null || echo none)"
   sec "screens (desktop, wlr-randr) on $WL"; asuser wlr-randr 2>&1 | head -40
   sec "boot settings"; cat /boot/firmware/cmdline.txt; sed -n '/>>> headunit/,/<<< headunit/p' /boot/firmware/config.txt
   sec "head-unit settings"; grep -vE '^\s*#|^\s*$' /etc/headunit/headunit.conf

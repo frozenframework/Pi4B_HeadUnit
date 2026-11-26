@@ -23,6 +23,9 @@ DISPLAY_TYPE=""
 # Waveshare 7.9": the panel's own timing is used. Only if it shows nothing or a garbled picture even on
 # HDMI0 with its USB cable in: DISPLAY_FORCE_MODE=1 forces 400x1280.
 DISPLAY_FORCE_MODE=0
+# Touch calibration (six numbers) when the touch sensor sits differently from the picture: set by
+# Settings > Developer > Touch test. Empty = the one that matches the screen's rotation.
+DISPLAY_TOUCH_MATRIX=
 
 # Download the map display data on first boot (needs Wi-Fi; texas-plus is a few GB)
 MAPS_AUTO=1

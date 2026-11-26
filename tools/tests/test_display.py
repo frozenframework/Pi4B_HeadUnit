@@ -31,15 +31,20 @@ assert cmd.startswith("video=HDMI-A-1:rotate=90 video=HDMI-A-2:rotate=90 console
 assert "output HDMI-A-1 enable position 0,0 transform 90" in kan and "output HDMI-A-2 enable position 0,0 transform 90" in kan, kan
 assert "mode " not in kan, "the panel's own mode"
 assert 'mapToOutput="HDMI-A-1"' in rc and "hu-display-cap.sh" not in auto
+assert '<device category="touch"><calibrationMatrix>0 -1 1 1 0 0</calibrationMatrix></device>' in rc, rc   # touch turned with the picture
 print("1) Waveshare 7.9: the panel's own timing (no firmware hdmi_* lines), turned 90; either HDMI port; old settings replaced")
 
 cfg, cmd, kan, rc, auto = setup("HU_USER=x\nDISPLAY_TYPE=waveshare-7.9\nDISPLAY_ROTATE=270\nDISPLAY_FORCE_MODE=1\n")
 assert cmd.startswith("video=HDMI-A-1:400x1280M@60,rotate=270 video=HDMI-A-2:400x1280M@60,rotate=270 "), cmd
 assert "mode 400x1280 position" in kan and "transform 270" in kan
+assert "<calibrationMatrix>0 1 0 -1 0 1</calibrationMatrix>" in rc and rc.count('category="touch"') == 1, rc
+cfg, cmd, kan, rc, auto = setup("HU_USER=x\nDISPLAY_TYPE=waveshare-7.9\nDISPLAY_ROTATE=90\nDISPLAY_TOUCH_MATRIX=0,1,0,-1,0,1\n")
+assert "<calibrationMatrix>0 1 0 -1 0 1</calibrationMatrix>" in rc, "the touch test's fix overrides the rotation's matrix"
 print("2) DISPLAY_FORCE_MODE=1: 400x1280 forced on the kernel line (a panel with a wrong EDID); rotation 270")
 
 cfg, cmd, kan, rc, auto = setup("HU_USER=x\nDISPLAY_TYPE=monitor\nDISPLAY_ROTATE=90\n")
 assert "video=" not in cmd and "output * enable position 0,0 transform normal" in kan and "headunit-hdmi1" not in kan
+assert "<calibrationMatrix>1 0 0 0 1 0</calibrationMatrix>" in rc
 assert "hu-display-cap.sh" in auto
 print("3) a desk monitor: no rotation, either port, the 1920x1080 cap at start")
 

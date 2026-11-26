@@ -8,6 +8,7 @@
 #   hu-system.sh language CODE           en es zh tl vi ar fr ko pt hi (system locale for the desktop + Hudiy)
 #   hu-system.sh ssh on|off
 #   hu-system.sh rotate 0|90|180|270     screen rotation, kept (DISPLAY_ROTATE, or MONITOR_ROTATE for a desk monitor)
+#   hu-system.sh touch a,b,c,d,e,f|reset touch calibration from the touch test (DISPLAY_TOUCH_MATRIX), kept
 set -euo pipefail
 export LC_ALL=C
 locale_for() {   # language code -> glibc locale (as listed in /usr/share/i18n/SUPPORTED)
@@ -74,5 +75,13 @@ r = c.crypt(b"headunit", sys.argv[1].encode()); sys.exit(0 if r and r.decode() =
     key=$([ "$dt" = monitor ] && echo MONITOR_ROTATE || echo DISPLAY_ROTATE)
     /opt/headunit/setup.sh --yes --set "$key=$2" --only 20-display >/dev/null 2>&1 || bad "the screen setup didn't finish"
     echo "{\"ok\": true, \"display\": \"$dt\", \"restart\": $([ "$dt" = pi-touch-display-2 ] && echo true || echo false)}";;
+  touch)
+    # Settings > Developer > Touch test: the fixed touch calibration (six numbers), or reset = the one
+    # for the screen's rotation. The bridge has labwc read it at once.
+    if [ "${2:-}" = reset ]; then v=""
+    elif [[ "${2:-}" =~ ^-?[0-9]+(\.[0-9]+)?(,-?[0-9]+(\.[0-9]+)?){5}$ ]]; then v=$2
+    else bad "use six numbers a,b,c,d,e,f or reset"; fi
+    /opt/headunit/setup.sh --yes --set "DISPLAY_TOUCH_MATRIX=$v" --only 20-display >/dev/null 2>&1 || bad "the screen setup didn't finish"
+    echo '{"ok": true}';;
   *) bad "unknown command";;
 esac

@@ -84,6 +84,8 @@
     <div class="opt"><div><b data-i18n="set.diag">Diagnostics</b><div class="sub" data-i18n="set.diag_sub">Saves the logs, start-up times and the state of maps, routing, Bluetooth, audio and GPS for debugging. No passwords, contacts or places.</div><div id="diagInfo" class="sub"></div></div>
       <button id="diagBtn" class="ghost" data-log="dev_diag" data-i18n="set.diag_collect">Collect diagnostics</button></div>
     <div class="opt"><div><b data-i18n="set.gps">GPS</b><div id="gpsInfo" class="sub"></div></div></div>
+    <div class="opt"><div><b data-i18n="set.touch_test">Touch test</b><div id="touchInfo" class="sub" data-i18n="set.touch_test_sub">Tap the targets to check that touch lands where your finger is. If it's off, one tap fixes it.</div></div>
+      <button id="touchTestBtn" class="ghost" data-log="touch_test" data-i18n="set.touch_start">Start</button></div>
     <div id="devContactsProg"></div>
     <div id="devContactsReport" class="diag small"></div>
     <div id="pwWarn" class="warn small hidden" data-i18n="set.default_pw">This head unit still uses the default password. Open the terminal and type: passwd</div>
@@ -99,6 +101,12 @@
 <section id="picker" class="sheet panel hidden">
   <div class="sheetHead row"><button id="pickClose" class="ghost closeBtn" aria-label="Close" data-i18n-aria="common.close"></button><h2 id="pickTitle"></h2></div>
   <div id="pickList" class="list"></div>
+</section>
+<!-- touch test (Settings > Developer): targets one at a time, then the result -->
+<section id="touchTest" class="hidden">
+  <div id="ttTarget"></div>
+  <div id="ttHint"></div>
+  <div id="ttResult" class="panel hidden"><div id="ttText"></div><div class="row"><button id="ttReset" class="ghost" data-i18n="set.touch_reset">Reset touch</button><button id="ttAgain" class="ghost" data-i18n="set.touch_again">Test again</button><button id="ttFix" class="primary" data-i18n="set.touch_fix">Fix it</button><button id="ttClose" class="ghost" data-i18n="common.close">Close</button></div></div>
 </section>
 <script type="module" src="theme.js"></script>
 </body></html>

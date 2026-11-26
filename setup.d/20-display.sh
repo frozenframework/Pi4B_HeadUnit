@@ -71,12 +71,23 @@ chown "$U:$U" "$H/.config/kanshi/config"
 RC="$H/.config/labwc/rc.xml"
 udir "$H/.config/labwc"
 [ -f "$RC" ] || printf '<?xml version="1.0"?>\n<labwc_config>\n</labwc_config>\n' > "$RC"
-python3 - "$RC" "$OUT" <<'PY'
+# Touch turned with the picture: labwc turns the picture (kanshi) but not touch - that takes libinput's
+# calibration matrix (bin/hu_touch.py). DISPLAY_TOUCH_MATRIX (six numbers, from Settings > Developer >
+# Touch test) overrides it for a panel whose touch sensor sits differently.
+TROT=$KT; [ "$TROT" = normal ] && TROT=0
+MATRIX=$(python3 "$HU_ROOT/bin/hu_touch.py" matrix "$TROT" "$(conf_get DISPLAY_TOUCH_MATRIX)")
+python3 - "$RC" "$OUT" "$MATRIX" <<'PY'
 import sys, xml.etree.ElementTree as ET
-p, out = sys.argv[1:]; t = ET.parse(p); r = t.getroot()
+p, out, matrix = sys.argv[1:]; t = ET.parse(p); r = t.getroot()
 for el in r.findall("touch"):
     r.remove(el)
 ET.SubElement(r, "touch", {"mouseEmulation": "no", **({} if out == "*" else {"mapToOutput": out})})
+li = r.find("libinput")
+if li is None: li = ET.SubElement(r, "libinput")
+for el in li.findall("device"):
+    if el.get("category") == "touch": li.remove(el)
+dev = ET.SubElement(li, "device", {"category": "touch"})
+ET.SubElement(dev, "calibrationMatrix").text = matrix
 # Settings > Developer > Open terminal: show the terminal maximized on top of Hudiy.
 wr = r.find("windowRules")
 if wr is None: wr = ET.SubElement(r, "windowRules")
@@ -109,4 +120,5 @@ if command -v raspi-config >/dev/null; then
   SUDO_USER="$U" raspi-config nonint do_blanking 1 || true
   grep -q "^autologin-user=$U$" /etc/lightdm/lightdm.conf 2>/dev/null || warn "lightdm autologin isn't $U: check /etc/lightdm/lightdm.conf"
 fi
+say "touch: calibration $MATRIX"
 say "display: $TYPE on $( [ "$OUT" = "*" ] && echo "either HDMI port" || echo "$OUT" ), rotation $ROT (change DISPLAY_ROTATE if the picture is upside down)"

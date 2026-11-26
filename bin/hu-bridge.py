@@ -1357,9 +1357,47 @@ def rotate_now(deg):
             if o.get("enabled"):
                 subprocess.run(["wlr-randr", "--output", o["name"], "--transform", t], env=env, capture_output=True, timeout=10)
                 done.append(o["name"])
+        labwc_reconfigure(env)                            # touch turns with it (the new calibration matrix)
         return {"rotated": done}
     except Exception as e:
         return {"rotated": [], "note": str(e)[:160]}
+
+def labwc_reconfigure(env=None):
+    """labwc reads rc.xml again - and applies a new touch calibration matrix at once."""
+    try: subprocess.run(["labwc", "--reconfigure"], env=env or session_env(), capture_output=True, timeout=10)
+    except Exception as e: log.warning("labwc --reconfigure: %s", e)
+
+# ---------------------------------------------------------------- touch test (Settings > Developer)
+import hu_touch
+LABWC_RC = Path(C("LABWC_RC", str(Path.home() / ".config/labwc/rc.xml")))
+TOUCH_TEST = USER_DIR / "touch-test.json"
+
+async def touch_api(request):
+    """GET: the touch devices, the calibration in use and the last test. POST {points, width, height}:
+    where the taps were meant to go and where they landed -> what's wrong and the fixed calibration
+    (bin/hu_touch.py); POST {apply: [six numbers] | "reset"}: keep it (hu-system.sh touch), labwc
+    reads it at once. Results go to the diagnostics (touch-test.json) - positions on the screen only."""
+    loop = asyncio.get_running_loop()
+    if request.method == "GET":
+        return web.json_response({"matrix": hu_touch.current_matrix(LABWC_RC), "devices": hu_touch.input_devices(),
+                                  "last": read_json(TOUCH_TEST, None)})
+    body = await request.json()
+    if "apply" in body:
+        m = None if body["apply"] == "reset" else hu_touch.parse(",".join(str(x) for x in body["apply"]) if isinstance(body["apply"], list) else body["apply"])
+        if body["apply"] != "reset" and not m: return web.json_response({"ok": False, "error": "six numbers"})
+        r = await loop.run_in_executor(None, run_helper, "touch", "reset" if m is None else hu_touch.fmt(m, ","))
+        usage("touch_fix", ok=bool(r.get("ok")), reset=m is None)
+        if not r.get("ok"): return web.json_response(r)
+        await loop.run_in_executor(None, labwc_reconfigure)
+        t = read_json(TOUCH_TEST, {}) or {}; t["applied"] = {"at": int(time.time()), "matrix": m or "reset"}; write_json(TOUCH_TEST, t)
+        return web.json_response({"ok": True, "matrix": hu_touch.current_matrix(LABWC_RC)})
+    w, h = int(body.get("width") or 1280), int(body.get("height") or 400)
+    res = hu_touch.analyse(body.get("points") or [], hu_touch.current_matrix(LABWC_RC), w, h)
+    write_json(TOUCH_TEST, {"at": int(time.time()), "screen": [w, h], **res,
+                            "points": [{k: round(p[k], 3) for k in ("tx", "ty", "ox", "oy") if isinstance(p.get(k), (int, float))} for p in body.get("points") or []][:12],
+                            "devices": hu_touch.input_devices()})
+    usage("touch_test", verdict=res.get("verdict"), miss=res.get("miss_px"), taps=res.get("taps"))
+    return web.json_response(res)
 
 def session_env():
     """Environment for starting a window in the head unit's desktop session (labwc)."""
@@ -1623,6 +1661,7 @@ def make_app():
     app.router.add_get("/api/gps/stream", gps_stream)
     app.router.add_post("/api/route", route)
     app.router.add_post("/api/route/options", route_options)
+    app.router.add_get("/api/touch", touch_api); app.router.add_post("/api/touch", touch_api)
     app.router.add_get("/api/search", search)
     app.router.add_route("*", "/api/fuel", fuel_api)
     app.router.add_route("*", "/api/cameras", cameras_api)

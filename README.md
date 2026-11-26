@@ -96,7 +96,7 @@ sudo ./setup.sh --vehicle f250 --tier 2          # or: --vehicle miata, --tier 1
 | Stage | What it changes |
 |---|---|
 | `10-packages` | apt packages (mpd, gpsd, espeak-ng, hfsplus…) and a Python venv with pyvalhalla |
-| `20-display` | screen setup: the Waveshare 7.9" uses the panel's own timing (EDID; `DISPLAY_FORCE_MODE=1` forces 400x1280), rotation (console + kanshi) on either HDMI port, touch mapped to the port the screen is on, no blanking, desktop autologin; `display.txt` in the SD card's headunit folder switches the screen type when nothing shows; *Settings → Display → Screen rotation* turns it 0 / 90 / 180 / 270° (touch follows, kept) |
+| `20-display` | screen setup: the Waveshare 7.9" uses the panel's own timing (EDID; `DISPLAY_FORCE_MODE=1` forces 400x1280), rotation (console + kanshi) on either HDMI port, touch mapped to the port the screen is on, no blanking, desktop autologin; `display.txt` in the SD card's headunit folder switches the screen type when nothing shows; *Settings → Display → Screen rotation* turns it 0 / 90 / 180 / 270° (touch follows, kept). Touch is turned with the picture by libinput's calibration matrix in labwc's settings (labwc turns only the picture); *Settings → Developer → Touch test* checks it with five taps and fixes a turned, mirrored or shifted touch (`DISPLAY_TOUCH_MATRIX`) |
 | `25-bootsplash` | your boot picture as the Plymouth boot screen (if you supplied one), no rainbow screen |
 | `30-power` | `gpio-poweroff` hold pin, I2C off (GPIO3 is the ignition sense), power daemon; optional screen-on output (`SCREEN_GPIO`: on at boot and key ON, off at key OFF) |
 | `40-audio` | USB audio output preferred over HDMI (WirePlumber rule) |
