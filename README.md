@@ -137,6 +137,13 @@ pip install pyvalhalla==3.9.1 osmium
 python3 maps/build-routing.py --region texas-plus           # TX, LA, OK, NM, AR (about 30-60 min)
 python3 maps/build-routing.py --region us                  # whole US: use the Windows PC (16 GB+ RAM, a few hours)
 ```
+**Search near you:** a name search ("heb", "walmart") lists the closest matches around the car (or the city /
+ZIP typed: "walmart conroe"): it starts 5 miles out and widens (10, 15, 20, ...) until it finds one, up to
+*Settings → Maps → Search radius* (5–50 miles, 20 unless changed); a place whose name has the words
+typed comes before a closer partial match; nothing within the radius: the closest farther away, marked.
+"heb" also finds H-E-B (stored as the letters h e b). The head unit makes a small side index of places per
+~3-mile square once, in the background, so this stays quick on the whole-US search data.
+
 Search finds places and businesses by name, streets, and street addresses ("1234 N Main St, Conroe"):
 house numbers mapped in OpenStreetMap exactly, others estimated between their neighbors, otherwise
 the street. `--no-addresses` leaves addresses out for a smaller download. A run that stops after the

@@ -778,6 +778,11 @@ async function runSearch() {
   if (!res.length) { list.innerHTML = `<div class="item muted">${esc(t('nav.no_matches'))}</div>`; return res; }
   // nothing found: the search lists options instead (similar spellings, the city / ZIP typed)
   if (res[0].option) list.innerHTML = `<div class="item muted">${esc(t('nav.did_you_mean'))}</div>`;
+  // name search near you (bin/hu_search.py): how far it had to look, or nothing within the search radius
+  const radius = (mi) => fmtDist(mi * 1609.344, state.units);
+  const wi = res.find(r => r.within), bey = res.find(r => r.beyond);
+  if (bey) list.insertAdjacentHTML('beforeend', `<div class="item muted">${esc(t('nav.search_beyond', { dist: radius(bey.beyond) }))}</div>`);
+  else if (wi) list.insertAdjacentHTML('beforeend', `<div class="item muted small">${esc(t('nav.search_within', { dist: radius(wi.within) }))}</div>`);
   for (const r of res) {
     const el = document.createElement('div'); el.className = 'item';
     const dist = fmtDist(hav(near, [r.lon, r.lat]), state.units);

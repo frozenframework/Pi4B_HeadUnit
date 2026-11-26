@@ -404,7 +404,11 @@
   "set.touch_reset_done": "Touch set back to match the screen's rotation",
   "set.touch_last_ok": "last test: lined up ({px} px)",
   "set.touch_last_off": "last test: off by {px} px",
-  "set.touch_none": "no touch screen found"
+  "set.touch_none": "no touch screen found",
+  "nav.search_within": "Within {dist}",
+  "nav.search_beyond": "Nothing within {dist} · the closest farther away",
+  "set.search_radius": "Search radius",
+  "set.search_radius_sub": "Searches start 5 miles around you and widen until they find a match, up to this far. Farther ones show only when there's nothing closer."
  },
  "es": {
   "common.back": "Atrás",
@@ -810,7 +814,11 @@
   "set.touch_reset_done": "Táctil restablecido según la rotación de la pantalla",
   "set.touch_last_ok": "última prueba: alineado ({px} px)",
   "set.touch_last_off": "última prueba: desviado {px} px",
-  "set.touch_none": "no se encontró pantalla táctil"
+  "set.touch_none": "no se encontró pantalla táctil",
+  "nav.search_within": "A menos de {dist}",
+  "nav.search_beyond": "Nada a menos de {dist} · los más cercanos más lejos",
+  "set.search_radius": "Radio de búsqueda",
+  "set.search_radius_sub": "Las búsquedas empiezan a 5 millas de ti y se amplían hasta encontrar algo, hasta esta distancia. Los más lejanos solo aparecen si no hay nada más cerca."
  },
  "zh": {
   "common.back": "返回",
@@ -1237,7 +1245,11 @@
   "set.touch_reset_done": "触摸已恢复为与屏幕旋转一致",
   "set.touch_last_ok": "上次测试：已对准（{px} 像素）",
   "set.touch_last_off": "上次测试：偏离 {px} 像素",
-  "set.touch_none": "未找到触摸屏"
+  "set.touch_none": "未找到触摸屏",
+  "nav.search_within": "{dist} 以内",
+  "nav.search_beyond": "{dist} 以内没有结果 · 以下是更远处最近的",
+  "set.search_radius": "搜索半径",
+  "set.search_radius_sub": "搜索先在你周围 5 英里内查找，没有结果再逐步扩大，最远到此距离。只有附近没有时才显示更远的结果。"
  },
  "tl": {
   "common.back": "Bumalik",
@@ -1664,7 +1676,11 @@
   "set.touch_reset_done": "Ibinalik ang touch ayon sa pag-ikot ng screen",
   "set.touch_last_ok": "huling test: tugma ({px} px)",
   "set.touch_last_off": "huling test: lihis nang {px} px",
-  "set.touch_none": "walang nakitang touch screen"
+  "set.touch_none": "walang nakitang touch screen",
+  "nav.search_within": "Sa loob ng {dist}",
+  "nav.search_beyond": "Wala sa loob ng {dist} · ang pinakamalapit na mas malayo",
+  "set.search_radius": "Layo ng paghahanap",
+  "set.search_radius_sub": "Nagsisimula ang paghahanap sa 5 milya sa paligid mo at lumalawak hanggang may makita, hanggang sa layong ito. Ang mas malalayo ay lalabas lang kung walang mas malapit."
  },
  "vi": {
   "common.back": "Quay lại",
@@ -2070,7 +2086,11 @@
   "set.touch_reset_done": "Đã đặt cảm ứng theo hướng xoay của màn hình",
   "set.touch_last_ok": "lần trước: khớp ({px} px)",
   "set.touch_last_off": "lần trước: lệch {px} px",
-  "set.touch_none": "không tìm thấy màn hình cảm ứng"
+  "set.touch_none": "không tìm thấy màn hình cảm ứng",
+  "nav.search_within": "Trong vòng {dist}",
+  "nav.search_beyond": "Không có gì trong {dist} · những nơi gần nhất xa hơn",
+  "set.search_radius": "Bán kính tìm kiếm",
+  "set.search_radius_sub": "Tìm kiếm bắt đầu trong 5 dặm quanh bạn và mở rộng đến khi tìm thấy, tối đa đến khoảng cách này. Nơi xa hơn chỉ hiện khi không có gì gần hơn."
  },
  "ar": {
   "common.back": "رجوع",
@@ -2476,7 +2496,11 @@
   "set.touch_reset_done": "أُعيد اللمس ليطابق دوران الشاشة",
   "set.touch_last_ok": "آخر اختبار: مضبوط ({px} بكسل)",
   "set.touch_last_off": "آخر اختبار: منحرف {px} بكسل",
-  "set.touch_none": "لم يُعثر على شاشة لمس"
+  "set.touch_none": "لم يُعثر على شاشة لمس",
+  "nav.search_within": "ضمن {dist}",
+  "nav.search_beyond": "لا شيء ضمن {dist} · الأقرب الأبعد",
+  "set.search_radius": "نطاق البحث",
+  "set.search_radius_sub": "يبدأ البحث ضمن 5 أميال حولك ويتسع حتى يجد نتيجة، حتى هذه المسافة. الأبعد يظهر فقط إن لم يوجد ما هو أقرب."
  },
  "fr": {
   "common.back": "Retour",
@@ -2882,7 +2906,11 @@
   "set.touch_reset_done": "Tactile remis selon la rotation de l'écran",
   "set.touch_last_ok": "dernier test : aligné ({px} px)",
   "set.touch_last_off": "dernier test : décalé de {px} px",
-  "set.touch_none": "aucun écran tactile trouvé"
+  "set.touch_none": "aucun écran tactile trouvé",
+  "nav.search_within": "À moins de {dist}",
+  "nav.search_beyond": "Rien à moins de {dist} · les plus proches plus loin",
+  "set.search_radius": "Rayon de recherche",
+  "set.search_radius_sub": "La recherche commence à 5 miles autour de vous et s'élargit jusqu'à trouver, jusqu'à cette distance. Les plus lointains n'apparaissent que s'il n'y a rien de plus proche."
  },
  "ko": {
   "common.back": "뒤로",
@@ -3288,7 +3316,11 @@
   "set.touch_reset_done": "터치를 화면 회전에 맞게 되돌렸습니다",
   "set.touch_last_ok": "지난 테스트: 맞음 ({px}px)",
   "set.touch_last_off": "지난 테스트: {px}px 어긋남",
-  "set.touch_none": "터치스크린을 찾을 수 없습니다"
+  "set.touch_none": "터치스크린을 찾을 수 없습니다",
+  "nav.search_within": "{dist} 이내",
+  "nav.search_beyond": "{dist} 이내에 없음 · 그보다 먼 가장 가까운 곳",
+  "set.search_radius": "검색 반경",
+  "set.search_radius_sub": "검색은 주변 5마일에서 시작해 찾을 때까지 이 거리까지 넓혀 갑니다. 더 먼 곳은 가까운 곳이 없을 때만 표시됩니다."
  },
  "pt": {
   "common.back": "Voltar",
@@ -3694,7 +3726,11 @@
   "set.touch_reset_done": "Toque voltou a seguir a rotação da tela",
   "set.touch_last_ok": "último teste: alinhado ({px} px)",
   "set.touch_last_off": "último teste: desviado {px} px",
-  "set.touch_none": "nenhuma tela de toque encontrada"
+  "set.touch_none": "nenhuma tela de toque encontrada",
+  "nav.search_within": "A até {dist}",
+  "nav.search_beyond": "Nada a até {dist} · os mais próximos mais longe",
+  "set.search_radius": "Raio de busca",
+  "set.search_radius_sub": "A busca começa a 5 milhas de você e aumenta até encontrar, até esta distância. Os mais distantes só aparecem se não houver nada mais perto."
  },
  "hi": {
   "common.back": "वापस",
@@ -4100,6 +4136,10 @@
   "set.touch_reset_done": "टच को स्क्रीन के घुमाव के अनुसार वापस किया",
   "set.touch_last_ok": "पिछला परीक्षण: सही ({px} px)",
   "set.touch_last_off": "पिछला परीक्षण: {px} px हटा",
-  "set.touch_none": "कोई टच स्क्रीन नहीं मिली"
+  "set.touch_none": "कोई टच स्क्रीन नहीं मिली",
+  "nav.search_within": "{dist} के भीतर",
+  "nav.search_beyond": "{dist} के भीतर कुछ नहीं · उससे दूर सबसे पास वाले",
+  "set.search_radius": "खोज दायरा",
+  "set.search_radius_sub": "खोज आपके आसपास 5 मील से शुरू होकर कुछ मिलने तक इतनी दूरी तक बढ़ती है। दूर वाले तभी दिखते हैं जब पास में कुछ न हो।"
  }
 }

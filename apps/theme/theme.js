@@ -387,7 +387,19 @@ function wireDev() {
   $('sshBtn').onclick = async () => { if (await setSystem({ ssh: !SYS?.ssh })) dev(); };
 }
 
+// Search radius (bin/hu_search.py): how far a name search looks (it starts at 5 miles and widens to this)
+const RADII = [5, 10, 15, 20, 25, 30, 40, 50];
+const radiusLabel = (mi) => S.units === 'metric' ? `${Math.round(mi * 1.609)} km` : `${mi} mi`;
+function searchRadiusRow() {
+  const b = $('searchRadius'), cur = RADII.includes(+S.searchRadius) ? +S.searchRadius : 20;
+  b.textContent = radiusLabel(cur); b.classList.add('on');
+  b.onclick = async () => {
+    const next = RADII[(RADII.indexOf(cur) + 1) % RADII.length];
+    S = await saveSettings({ searchRadius: next }); logEvent('setting', { k: 'searchRadius', v: next }); searchRadiusRow();
+  };
+}
 async function maps() {
+  searchRadiusRow();
   const st = await api('/api/status'); const m = st.maps;
   const yes = (v) => v ? `<span class="accent">${esc(t('set.installed'))}</span>` : `<span style="color:var(--warn)">${esc(t('set.missing'))}</span>`;
   $('mapInfo').innerHTML = `${esc(t('set.map_region'))}: <b>${esc(m.name || m.region || t('set.not_set'))}</b><br>${esc(t('set.map_display'))}: ${yes(m.basemap)} ${m.basemap_date ? '(' + esc(m.basemap_date) + ')' : ''}<br>${esc(t('set.routing'))}: ${yes(m.routing)}${routingPrep(m.routingPrep)} · ${esc(t('set.search'))}: ${yes(m.search)} ${m.built ? '(' + esc(t('set.built', { date: m.built.slice(0, 10) })) + ')' : ''}`;

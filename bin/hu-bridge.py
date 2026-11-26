@@ -84,7 +84,7 @@ DEFAULT_SETTINGS = {"theme": C("DEFAULT_THEME", "neon-overdrive"), "units": "imp
                     "language": system_language(), "lastPos": None,
                     "syncHudiyColors": True, "nightAuto": True, "startOnMap": True, "phoneScreen": "map",
                     "voicePack": "standard", "mapView": "bird", "routeStyle": C("ROUTE_STYLE", "fastest"),
-                    "avoidCameras": C("AVOID_CAMERAS", "off"), "avoidCamerasWhich": "flock", "routeChoices": True,
+                    "avoidCameras": C("AVOID_CAMERAS", "off"), "avoidCamerasWhich": "flock", "routeChoices": True, "searchRadius": 20,
                     "dayNight": False, "dayTheme": "sunset-junction", "nightTheme": C("DEFAULT_THEME", "neon-overdrive"),
                     "display": {"level": 100, "auto": True, "day": 100, "night": 45, "method": "auto"}, "radio": {"band": "FM", "FM": 101100, "AM": 740,
                     "presets": {"FM": [], "AM": []}}}
@@ -494,6 +494,33 @@ async def routing_watch():
         await loop.run_in_executor(None, routing_prepare)
         await asyncio.sleep(60)
 
+# the search's side index of places per square (bin/hu_search.py): made once per search data, in the
+# background at low priority, after the map is up; searches use it as soon as it's there
+SEARCH_GEO = USER_DIR / "search-geo.sqlite"
+_search_geo = {"busy": False, "error": "", "s": None}
+async def search_geo_watch():
+    import hu_search
+    d = C("SEARCH_GEO_DELAY", "")
+    if d: await asyncio.sleep(float(d))
+    else: await map_up(120); await asyncio.sleep(30)
+    while True:
+        if SEARCH_DB.exists() and not _search_geo["busy"]:
+            g = hu_search.geo_ready(SEARCH_GEO, SEARCH_DB)
+            if g is not None: g.close()
+            else:
+                _search_geo["busy"] = True; t0 = time.time()
+                try:
+                    p = await asyncio.create_subprocess_exec("nice", "-n", "15", sys.executable, str(Path(__file__).resolve().parent / "hu_search.py"),
+                                                             "build-geo", str(SEARCH_DB), str(SEARCH_GEO),
+                                                             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+                    out = (await p.communicate())[0].decode(errors="replace").strip()
+                    _search_geo.update(error="" if p.returncode == 0 else out[-200:], s=round(time.time() - t0))
+                    log.info("search side index: %s", out[-200:])
+                    usage("search_geo", ok=p.returncode == 0, s=round(time.time() - t0))
+                finally:
+                    _search_geo["busy"] = False
+        await asyncio.sleep(600)
+
 async def route(request):
     body = await request.json()
     t0 = time.time()
@@ -566,10 +593,10 @@ def do_search(q, near):
     terms = [t for t in terms if t]
     if not terms:
         return []
-    fts = " ".join(f'"{t}"*' for t in terms)
-    import hu_addr
+    import hu_addr, hu_search
+    fts = hu_search.fts_query(terms)                  # ("heb" also finds H-E-B, stored as h e b)
     zips = ZIPS.get()
-    con = sqlite3.connect(f"file:{SEARCH_DB}?mode=ro", uri=True)
+    con = sqlite3.connect(f"file:{SEARCH_DB}?mode=ro", uri=True); geo = None
     try:
         addrs = []
         try:
@@ -578,21 +605,45 @@ def do_search(q, near):
                 addrs = hu_addr.streets_by_name(con, q, near, zips)
         except Exception as e:
             log.warning("address search: %s", e)
-        rows = con.execute("SELECT name, kind, detail, lon, lat FROM places WHERE places MATCH ? LIMIT 5000", (fts,)).fetchall()
         anchor, want, rest = hu_addr.place_anchor(con, q, near, zips)
-        if not rows and rest and not addrs:          # "walmart conroe": the store's data may not say Conroe
-            rows = con.execute("SELECT name, kind, detail, lon, lat FROM places WHERE places MATCH ? LIMIT 5000",
-                               (" ".join(f'"{t}"*' for t in rest),)).fetchall()
-        hu_addr._sort_places(rows, want, anchor)
+        # Near you (or the city / ZIP typed), within Settings > Maps > Search radius, widening from 5
+        # miles to the closest match (bin/hu_search.py); nothing within it: the closest farther away.
+        rows, within, far = None, None, False
+        if anchor:
+            geo = hu_search.geo_ready(SEARCH_GEO, SEARCH_DB)
+            nterms = [x for x in (re.sub(r'[^0-9A-Za-zÀ-ɏ]', '', w) for w in (rest if rest else terms)) if x] or terms
+            got = hu_search.near_places(con, hu_search.fts_query(nterms), nterms, anchor,
+                                        hu_search.radius_setting(settings().get("searchRadius")), geo=geo)
+            if got is not None:
+                rows, within, far = got
+        if rows is None or far:                        # the plain search (no position, too common a word, or nothing near)
+            allrows = con.execute("SELECT name, kind, detail, lon, lat FROM places WHERE places MATCH ? LIMIT 5000", (fts,)).fetchall()
+            if not allrows and rest and not addrs:     # "walmart conroe": the store's data may not say Conroe
+                allrows = con.execute("SELECT name, kind, detail, lon, lat FROM places WHERE places MATCH ? LIMIT 5000",
+                                      (hu_search.fts_query([re.sub(r'[^0-9A-Za-zÀ-ɏ]', '', w) for w in rest if w]),)).fetchall()
+            farther = None
+            if far:                                    # the closest ones farther out (wider boxes, then anywhere)
+                for wide in (100, 300):
+                    got = hu_search.near_places(con, hu_search.fts_query(nterms), nterms, anchor, wide, limit=5, geo=geo)
+                    if got is None: break
+                    if got[0]: farther = got[0]; break
+            if far and farther is None and allrows:
+                farther = hu_search.beyond(allrows, terms, anchor)
+            if far and farther:
+                rows = farther
+            else:
+                rows = hu_addr._sort_places(allrows, want, anchor); within = None; far = False
         people = []
         try: people = contacts.search(q, near)            # "sean" -> Sean's house from the phone's contacts
         except Exception as e: log.warning("contact search: %s", e)
-        res = people + addrs + [{"name": r[0], "kind": r[1], "detail": r[2], "lon": r[3], "lat": r[4]} for r in rows[:25 - len(addrs) - len(people)]]
+        mark = {"within": within} if within and not far else {"beyond": within or hu_search.radius_setting(settings().get("searchRadius"))} if far else {}
+        res = people + addrs + [{"name": r[0], "kind": r[1], "detail": r[2], "lon": r[3], "lat": r[4], **mark} for r in rows[:25 - len(addrs) - len(people)]]
         if not res:
             res = hu_addr.suggest(con, q, near, zips)
         return res
     finally:
         con.close()
+        if geo is not None: geo.close()
 
 async def search(request):
     q = request.query.get("q", "")
@@ -1570,6 +1621,7 @@ async def on_start(app):
     app["parked"] = asyncio.create_task(parked_watch())
     app["contacts"] = asyncio.create_task(contacts_watch())
     app["routing"] = asyncio.create_task(routing_watch())
+    app["search_geo"] = asyncio.create_task(search_geo_watch())
     app["diag"] = asyncio.create_task(diag_watch())
     app["cameras"] = asyncio.create_task(cameras_watch())
     try: hu_boot.mark("bridge")                     # start-up timeline (Settings > Developer)
