@@ -10,8 +10,11 @@ except ValueError: sys.exit(0)
 for o in outs:
     modes = o.get("modes") or []
     cur = next((m for m in modes if m.get("current")), None)
-    if not o.get("enabled") or not cur or (cur["width"] <= 1920 and cur["height"] <= 1080): continue
-    fits = [m for m in modes if m["width"] <= 1920 and m["height"] <= 1080]
+    # (either way round: a portrait panel such as the Waveshare 7.9" - 400x1280, shown turned as
+    #  1280x400 - is within the limit, and its other listed modes are ones the panel cannot show)
+    ok = lambda m: max(m["width"], m["height"]) <= 1920 and min(m["width"], m["height"]) <= 1080
+    if not o.get("enabled") or not cur or ok(cur): continue
+    fits = [m for m in modes if ok(m)]
     if not fits: continue
     b = max(fits, key=lambda m: (m["width"] * m["height"], bool(m.get("preferred")), m["refresh"]))
     mode = "%dx%d@%.3f" % (b["width"], b["height"], b["refresh"])

@@ -93,6 +93,7 @@ function switches() {
 let dimTimer = null;
 function paintSlider(el) { el.style.setProperty('--pct', `${((el.value - el.min) / (el.max - el.min)) * 100}%`); }
 async function display() {
+  rotation();
   const st = await api('/api/display/status').catch(() => ({}));
   const d = st.settings || S.display || {};
   const auto = $('dimAuto'); auto.textContent = onOff(d.auto); auto.classList.toggle('on', !!d.auto);
@@ -107,7 +108,25 @@ async function display() {
     ? [t('set.dim_status', { label: st.label, pct: st.applied }), st.night ? t('set.lights_on') : t('set.lights_off'), st.min ? t('set.lowest', { pct: st.min }) : ''].filter(Boolean).join(' · ')
     : t('set.dim_starting');
 }
+// ---- Screen rotation (bin/hu-system.sh rotate: kept; the bridge turns the running screen at once)
+let rotBusy = false;
+async function rotation(st) {
+  st = st || await api('/api/system').catch(() => null); if (!st) return;
+  const deg = Number.isInteger(st.rotate) ? st.rotate : 0;
+  $('rotateBtn').textContent = rotBusy ? '…' : `${deg}°`; $('rotateBtn').classList.add('on'); $('rotateBtn').dataset.deg = deg;
+}
+async function rotateNext() {
+  if (rotBusy) return;
+  const next = ((+$('rotateBtn').dataset.deg || 0) + 90) % 360;
+  rotBusy = true; $('rotateBtn').textContent = '…';
+  const r = await api('/api/system', { json: { rotate: next } }).catch(() => ({ ok: false }));
+  rotBusy = false; logEvent('screen_rotate', { deg: next, ok: !!r.ok });
+  if (!r.ok) { toast(r.error || t('set.rotate_failed'), 5000); rotation(); return; }
+  if (r.restart) toast(t('set.rotate_restart'), 6000);
+  rotation({ rotate: next });
+}
 function wireDisplay() {
+  $('rotateBtn').onclick = rotateNext;
   $('dimAuto').onclick = async () => { S = await saveSettings({ display: { auto: !(S.display?.auto ?? true) } }); display(); };
   for (const k of ['level', 'day', 'night']) {
     const el = $(k);

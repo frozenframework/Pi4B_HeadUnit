@@ -6,17 +6,25 @@
 #   monitor             any HDMI monitor at its own native resolution (bench testing with mouse + keyboard)
 source "$(dirname "$(readlink -f "$0")")/../lib/common.sh"
 TYPE=$(conf_get DISPLAY_TYPE waveshare-7.9)
-ROT=$(conf_get DISPLAY_ROTATE 0)
+ROT=$(conf_get DISPLAY_ROTATE 0); OUT2=""
 U=$(hu_user); H=$(hu_home)
 
 case "$TYPE" in
   waveshare-7.9)
-    OUT=HDMI-A-1; MODE=400x1280@60; ROT=$(conf_get DISPLAY_ROTATE 90)
-    BLOCK="hdmi_force_hotplug=1
-hdmi_group=2
-hdmi_mode=87
-hdmi_timings=400 0 70 10 60 1280 0 20 10 12 0 0 0 60 0 43000000 3"
-    CMDV="video=HDMI-A-1:400x1280M@60,rotate=$ROT";;
+    # The panel tells the Pi its own timing (EDID) and the KMS driver uses it, as Raspberry Pi OS does
+    # out of the box. No hdmi_group / hdmi_mode / hdmi_timings / hdmi_force_hotplug: the KMS driver
+    # ignores them, and the firmware turns some into an extra video= line of its own that can override
+    # the panel's timing (a black screen). Two panels of this model can need different timings, so a
+    # forced mode is a last resort: DISPLAY_FORCE_MODE=1 (a panel whose EDID is wrong).
+    # Either micro-HDMI port works (HDMI0, next to the power socket, is the usual one).
+    OUT=HDMI-A-1; OUT2=HDMI-A-2; MODE=""; ROT=$(conf_get DISPLAY_ROTATE 90)
+    BLOCK="# Waveshare 7.9\" HDMI: the panel's own timing (EDID), either HDMI port"
+    if [ "$(conf_get DISPLAY_FORCE_MODE 0)" = 1 ]; then
+      MODE=400x1280
+      CMDV="video=HDMI-A-1:400x1280M@60,rotate=$ROT video=HDMI-A-2:400x1280M@60,rotate=$ROT"
+    else
+      CMDV="video=HDMI-A-1:rotate=$ROT video=HDMI-A-2:rotate=$ROT"     # (boot text turned with the screen)
+    fi;;
   hdmi-1024x600)
     OUT=HDMI-A-1; MODE=1024x600@60
     BLOCK="hdmi_force_hotplug=1
@@ -40,18 +48,23 @@ esac
 put_block "$BOOT_CFG" display "$BLOCK"
 
 # Console rotation (boot text) on the single cmdline.txt line - remove any previous headunit entry first.
-sed -i -E -e 's/ ?video=HDMI-A-1:[^ ]*//' -e 's/^ +//' "$BOOT_CMDLINE"
+sed -i -E -e 's/ ?video=HDMI-A-[12]:[^ ]*//g' -e 's/^ +//' "$BOOT_CMDLINE"
 [ -n "$CMDV" ] && sed -i "1s|^|$CMDV |" "$BOOT_CMDLINE"
 
 # Desktop (labwc) rotation via kanshi, the same file Raspberry Pi's Screen Configuration writes.
 udir "$H/.config/kanshi"
 KT=$ROT; [ "$TYPE" = pi-touch-display-2 ] && KT=0      # the DSI overlay already rotates
 [ "$KT" = 0 ] && KT=normal                                # kanshi's name for "not rotated"
-cat > "$H/.config/kanshi/config" <<KAN
-profile headunit {
-    output $OUT enable ${MODE:+mode $MODE }position 0,0 transform $KT
-}
-KAN
+{
+  echo "profile headunit {"
+  echo "    output $OUT enable ${MODE:+mode $MODE }position 0,0 transform $KT"
+  echo "}"
+  if [ -n "$OUT2" ]; then                                 # the screen on the other HDMI port
+    echo "profile headunit-hdmi1 {"
+    echo "    output $OUT2 enable ${MODE:+mode $MODE }position 0,0 transform $KT"
+    echo "}"
+  fi
+} > "$H/.config/kanshi/config"
 chown "$U:$U" "$H/.config/kanshi/config"
 
 # Touch follows the screen's rotation when it's mapped to the output.
@@ -79,8 +92,16 @@ chown "$U:$U" "$RC"
 # starts: first line of the desktop autostart. Car screens don't need it.
 AS="$H/.config/labwc/autostart"; CAP=/opt/headunit/bin/hu-display-cap.sh
 touch "$AS"; sed -i "\|$CAP|d" "$AS"
-[ "$TYPE" = monitor ] && sed -i "1i $CAP" "$AS"
+if [ "$TYPE" = monitor ]; then
+  if [ -s "$AS" ]; then sed -i "1i $CAP" "$AS"; else echo "$CAP" > "$AS"; fi     # (sed can't insert into an empty file)
+fi
 chown "$U:$U" "$AS"
+
+# Switching screens without a working one: a file named display.txt with the screen's name in it
+# (waveshare-7.9, monitor, ...) in the SD card's headunit folder is applied at the next start
+# (bin/hu-display-switch.sh), which then restarts once.
+install -m 644 "$HU_ROOT/systemd/headunit-display-switch.service" /etc/systemd/system/
+systemctl enable headunit-display-switch.service >/dev/null 2>&1 || true
 
 if command -v raspi-config >/dev/null; then
   # raspi-config picks the account from SUDO_USER; from a service it would fall back to uid 1000.

@@ -35,7 +35,11 @@ report() {
   echo "head-unit diagnostics $(date)  version $(cat /opt/headunit/VERSION 2>/dev/null)  vehicle $(conf VEHICLE_ID)  user $U"
   sec "uptime / load / temperature / throttling / memory / disks"; uptime; vcgencmd measure_temp 2>&1; vcgencmd get_throttled 2>&1
   free -m; df -h / /boot/firmware /var/lib/headunit 2>&1
-  sec "screens (kernel)"; for c in /sys/class/drm/card*-*; do [ -f "$c/status" ] && echo "$(basename "$c"): $(cat "$c/status") $(head -3 "$c/modes" | tr '\n' ' ')"; done
+  sec "screens (kernel)"; for c in /sys/class/drm/card*-*; do [ -f "$c/status" ] && echo "$(basename "$c"): $(cat "$c/status") $(head -3 "$c/modes" | tr '\n' ' ')$([ -s "$c/edid" ] && echo " (EDID $(stat -c %s "$c/edid") bytes)")"; done
+  echo "kernel command line: $(tr ' ' '\n' < /proc/cmdline | grep -E '^(video|fbcon)=' | tr '\n' ' ')"
+  echo "desktop screen layout (kanshi):"; sed 's/^/  /' "$H/.config/kanshi/config" 2>&1
+  grep -o 'mapToOutput="[^"]*"' "$H/.config/labwc/rc.xml" 2>/dev/null | sed 's/^/touch: /'
+  [ -f "$B/display.txt.done" ] && echo "last screen switch from the SD card: $(cat "$B/display.txt.done")"
   sec "screens (desktop, wlr-randr) on $WL"; asuser wlr-randr 2>&1 | head -40
   sec "boot settings"; cat /boot/firmware/cmdline.txt; sed -n '/>>> headunit/,/<<< headunit/p' /boot/firmware/config.txt
   sec "head-unit settings"; grep -vE '^\s*#|^\s*$' /etc/headunit/headunit.conf

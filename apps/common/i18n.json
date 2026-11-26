@@ -380,7 +380,11 @@
   "set.route_choices_sub": "After Go, show every way there on the map to pick one: fastest, other routes, less stops, fewer plate cameras. Off: Go starts right away.",
   "nav.opt_stop_one": "1 stop",
   "nav.opt_cam_one_flock": "1 Flock camera",
-  "nav.opt_cam_one_alpr": "1 plate camera"
+  "nav.opt_cam_one_alpr": "1 plate camera",
+  "set.rotate": "Screen rotation",
+  "set.rotate_sub": "Tap to turn the picture a quarter turn. Touch turns with it. Kept for the next start.",
+  "set.rotate_failed": "Couldn't turn the screen",
+  "set.rotate_restart": "Turned: restart the head unit to see it on this screen"
  },
  "es": {
   "common.back": "Atrás",
@@ -762,7 +766,11 @@
   "set.route_choices_sub": "Después de Ir, muestra en el mapa todas las formas de llegar para elegir una: la más rápida, otras rutas, menos paradas, menos cámaras de placas. Apagado: Ir arranca de inmediato.",
   "nav.opt_stop_one": "1 parada",
   "nav.opt_cam_one_flock": "1 cámara Flock",
-  "nav.opt_cam_one_alpr": "1 cámara de placas"
+  "nav.opt_cam_one_alpr": "1 cámara de placas",
+  "set.rotate": "Rotación de pantalla",
+  "set.rotate_sub": "Toca para girar la imagen un cuarto de vuelta. El toque gira con ella. Se guarda para el próximo arranque.",
+  "set.rotate_failed": "No se pudo girar la pantalla",
+  "set.rotate_restart": "Girada: reinicia la unidad para verlo en esta pantalla"
  },
  "zh": {
   "common.back": "返回",
@@ -1165,7 +1173,11 @@
   "set.route_choices_sub": "点击出发后，在地图上显示所有路线供选择：最快、其他路线、更少停车、更少车牌摄像头。关闭：点击出发后立即开始。",
   "nav.opt_stop_one": "1 次停车",
   "nav.opt_cam_one_flock": "1 个 Flock 摄像头",
-  "nav.opt_cam_one_alpr": "1 个车牌摄像头"
+  "nav.opt_cam_one_alpr": "1 个车牌摄像头",
+  "set.rotate": "屏幕旋转",
+  "set.rotate_sub": "点按将画面旋转 90 度，触摸随之旋转。下次启动时保留。",
+  "set.rotate_failed": "无法旋转屏幕",
+  "set.rotate_restart": "已旋转：重启主机后在此屏幕上生效"
  },
  "tl": {
   "common.back": "Bumalik",
@@ -1568,7 +1580,11 @@
   "set.route_choices_sub": "Pagkatapos ng Go, ipakita sa mapa ang lahat ng daan para pumili: pinakamabilis, ibang ruta, mas kaunting hinto, mas kaunting plate camera. Naka-off: magsisimula agad ang Go.",
   "nav.opt_stop_one": "1 hinto",
   "nav.opt_cam_one_flock": "1 Flock camera",
-  "nav.opt_cam_one_alpr": "1 plate camera"
+  "nav.opt_cam_one_alpr": "1 plate camera",
+  "set.rotate": "Pag-ikot ng screen",
+  "set.rotate_sub": "I-tap para iikot ang larawan nang quarter turn. Kasama ang touch. Nananatili sa susunod na pagbukas.",
+  "set.rotate_failed": "Hindi maikot ang screen",
+  "set.rotate_restart": "Naikot na: i-restart ang head unit para makita ito sa screen na ito"
  },
  "vi": {
   "common.back": "Quay lại",
@@ -1950,7 +1966,11 @@
   "set.route_choices_sub": "Sau khi nhấn Đi, hiện mọi đường đi trên bản đồ để chọn: nhanh nhất, tuyến khác, ít dừng hơn, ít camera biển số hơn. Tắt: nhấn Đi là bắt đầu ngay.",
   "nav.opt_stop_one": "1 lần dừng",
   "nav.opt_cam_one_flock": "1 camera Flock",
-  "nav.opt_cam_one_alpr": "1 camera biển số"
+  "nav.opt_cam_one_alpr": "1 camera biển số",
+  "set.rotate": "Xoay màn hình",
+  "set.rotate_sub": "Chạm để xoay hình một phần tư vòng. Cảm ứng xoay theo. Giữ cho lần khởi động sau.",
+  "set.rotate_failed": "Không xoay được màn hình",
+  "set.rotate_restart": "Đã xoay: khởi động lại thiết bị để thấy trên màn hình này"
  },
  "ar": {
   "common.back": "رجوع",
@@ -2332,7 +2352,11 @@
   "set.route_choices_sub": "بعد الانطلاق، اعرض كل الطرق على الخريطة لاختيار واحد: الأسرع، مسارات أخرى، توقفات أقل، كاميرات لوحات أقل. إيقاف: يبدأ الانطلاق فورًا.",
   "nav.opt_stop_one": "توقف واحد",
   "nav.opt_cam_one_flock": "كاميرا Flock واحدة",
-  "nav.opt_cam_one_alpr": "كاميرا لوحات واحدة"
+  "nav.opt_cam_one_alpr": "كاميرا لوحات واحدة",
+  "set.rotate": "تدوير الشاشة",
+  "set.rotate_sub": "المس لتدوير الصورة ربع دورة. يدور اللمس معها. يُحفظ للتشغيل التالي.",
+  "set.rotate_failed": "تعذّر تدوير الشاشة",
+  "set.rotate_restart": "تم التدوير: أعد تشغيل الوحدة لرؤيته على هذه الشاشة"
  },
  "fr": {
   "common.back": "Retour",
@@ -2714,7 +2738,11 @@
   "set.route_choices_sub": "Après Go, montrer sur la carte tous les itinéraires pour en choisir un : le plus rapide, d'autres, moins d'arrêts, moins de caméras de plaques. Désactivé : Go démarre tout de suite.",
   "nav.opt_stop_one": "1 arrêt",
   "nav.opt_cam_one_flock": "1 caméra Flock",
-  "nav.opt_cam_one_alpr": "1 caméra de plaques"
+  "nav.opt_cam_one_alpr": "1 caméra de plaques",
+  "set.rotate": "Rotation de l'écran",
+  "set.rotate_sub": "Touchez pour tourner l'image d'un quart de tour. Le tactile tourne avec. Gardé pour le prochain démarrage.",
+  "set.rotate_failed": "Impossible de tourner l'écran",
+  "set.rotate_restart": "Tourné : redémarrez l'appareil pour le voir sur cet écran"
  },
  "ko": {
   "common.back": "뒤로",
@@ -3096,7 +3124,11 @@
   "set.route_choices_sub": "출발 후 지도에 모든 경로를 보여 주고 고르게 합니다: 가장 빠른 경로, 다른 경로, 정차 적게, 번호판 카메라 적게. 끄기: 출발하면 바로 시작합니다.",
   "nav.opt_stop_one": "정차 1회",
   "nav.opt_cam_one_flock": "Flock 카메라 1대",
-  "nav.opt_cam_one_alpr": "번호판 카메라 1대"
+  "nav.opt_cam_one_alpr": "번호판 카메라 1대",
+  "set.rotate": "화면 회전",
+  "set.rotate_sub": "탭하면 화면이 90도 돌아갑니다. 터치도 함께 돌아갑니다. 다음 시작 때도 유지됩니다.",
+  "set.rotate_failed": "화면을 회전할 수 없습니다",
+  "set.rotate_restart": "회전됨: 이 화면에 적용하려면 헤드 유닛을 다시 시작하세요"
  },
  "pt": {
   "common.back": "Voltar",
@@ -3478,7 +3510,11 @@
   "set.route_choices_sub": "Depois de Ir, mostra no mapa todos os caminhos para escolher: mais rápida, outras rotas, menos paradas, menos câmeras de placas. Desligado: Ir começa na hora.",
   "nav.opt_stop_one": "1 parada",
   "nav.opt_cam_one_flock": "1 câmera Flock",
-  "nav.opt_cam_one_alpr": "1 câmera de placas"
+  "nav.opt_cam_one_alpr": "1 câmera de placas",
+  "set.rotate": "Rotação da tela",
+  "set.rotate_sub": "Toque para girar a imagem um quarto de volta. O toque gira junto. Fica salvo para a próxima vez.",
+  "set.rotate_failed": "Não foi possível girar a tela",
+  "set.rotate_restart": "Girada: reinicie a unidade para ver nesta tela"
  },
  "hi": {
   "common.back": "वापस",
@@ -3860,6 +3896,10 @@
   "set.route_choices_sub": "Go के बाद मानचित्र पर सभी रास्ते दिखाएँ ताकि आप एक चुनें: सबसे तेज़, दूसरे मार्ग, कम रुकावट, कम प्लेट कैमरे। बंद: Go तुरंत शुरू करता है।",
   "nav.opt_stop_one": "1 रुकावट",
   "nav.opt_cam_one_flock": "1 Flock कैमरा",
-  "nav.opt_cam_one_alpr": "1 प्लेट कैमरा"
+  "nav.opt_cam_one_alpr": "1 प्लेट कैमरा",
+  "set.rotate": "स्क्रीन घुमाव",
+  "set.rotate_sub": "चित्र को चौथाई घुमाने के लिए टैप करें। टच भी साथ घूमता है। अगली बार शुरू होने पर भी रहेगा।",
+  "set.rotate_failed": "स्क्रीन घुमाई नहीं जा सकी",
+  "set.rotate_restart": "घुमा दी: इस स्क्रीन पर देखने के लिए हेड यूनिट फिर से शुरू करें"
  }
 }

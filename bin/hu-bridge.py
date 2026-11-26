@@ -1321,6 +1321,16 @@ async def system_api(request):
                                   "version": VERSION})
     body = await request.json()
     out = {"ok": True}
+    if "rotate" in body:                                  # Settings > Display > Screen rotation
+        try: deg = int(body["rotate"])
+        except (TypeError, ValueError): deg = -1
+        if deg not in (0, 90, 180, 270): return web.json_response({"ok": False, "error": "use 0, 90, 180 or 270"})
+        r = await loop.run_in_executor(None, run_helper, "rotate", str(deg))
+        usage("system_set", key="rotate", ok=bool(r.get("ok")), deg=deg)
+        if not r.get("ok"): return web.json_response(r)
+        if r.get("restart"): return web.json_response({"ok": True, "restart": True})   # the DSI screen turns at the next start
+        r2 = await loop.run_in_executor(None, rotate_now, deg)
+        return web.json_response({"ok": True, **r2})
     for key in ("country", "timezone", "language", "ssh"):
         if key not in body: continue
         val = str(body[key])
@@ -1335,6 +1345,21 @@ async def system_api(request):
         usage("system_set", key=key, ok=bool(r.get("ok")))
         if not r.get("ok"): return web.json_response(r)
     return web.json_response(out)
+
+def rotate_now(deg):
+    """Turn the running desktop's screen now (the setting itself is kept by hu-system.sh rotate). Touch
+    turns with it: labwc maps it to the screen (setup.d/20-display.sh)."""
+    env = session_env(); t = {0: "normal", 90: "90", 180: "180", 270: "270"}[deg]
+    try:
+        outs = json.loads(subprocess.run(["wlr-randr", "--json"], env=env, capture_output=True, text=True, timeout=10).stdout or "[]")
+        done = []
+        for o in outs:
+            if o.get("enabled"):
+                subprocess.run(["wlr-randr", "--output", o["name"], "--transform", t], env=env, capture_output=True, timeout=10)
+                done.append(o["name"])
+        return {"rotated": done}
+    except Exception as e:
+        return {"rotated": [], "note": str(e)[:160]}
 
 def session_env():
     """Environment for starting a window in the head unit's desktop session (labwc)."""

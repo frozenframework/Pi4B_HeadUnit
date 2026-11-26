@@ -16,8 +16,13 @@ MAP_REGION=texas-plus
 
 # Screen. Leave empty for the vehicle's own screen (Waveshare 7.9" in the F-250 and Miata).
 # Bench testing on a normal HDMI monitor with a mouse + keyboard: DISPLAY_TYPE=monitor
-# (later, switch to the car screen with: sudo /opt/headunit/setup.sh --set DISPLAY_TYPE=waveshare-7.9 --only 20-display)
+# (later, switch to the car screen with: sudo /opt/headunit/setup.sh --set DISPLAY_TYPE=waveshare-7.9 --only 20-display,
+#  or with no screen to type on: a file display.txt in this folder containing  waveshare-7.9  - applied at the
+#  next start, which then restarts once; "waveshare-7.9 270" turns it the other way up)
 DISPLAY_TYPE=""
+# Waveshare 7.9": the panel's own timing is used. Only if it shows nothing or a garbled picture even on
+# HDMI0 with its USB cable in: DISPLAY_FORCE_MODE=1 forces 400x1280.
+DISPLAY_FORCE_MODE=0
 
 # Download the map display data on first boot (needs Wi-Fi; texas-plus is a few GB)
 MAPS_AUTO=1

@@ -1,0 +1,13 @@
+[Unit]
+Description=Head unit: switch the screen type from the SD card (bootfs/headunit/display.txt)
+ConditionPathExists=/boot/firmware/headunit/display.txt
+After=local-fs.target
+Before=display-manager.service lightdm.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/headunit/bin/hu-display-switch.sh
+TimeoutStartSec=5min
+
+[Install]
+WantedBy=multi-user.target

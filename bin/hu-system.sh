@@ -7,6 +7,7 @@
 #   hu-system.sh timezone Area/City
 #   hu-system.sh language CODE           en es zh tl vi ar fr ko pt hi (system locale for the desktop + Hudiy)
 #   hu-system.sh ssh on|off
+#   hu-system.sh rotate 0|90|180|270     screen rotation, kept (DISPLAY_ROTATE, or MONITOR_ROTATE for a desk monitor)
 set -euo pipefail
 export LC_ALL=C
 locale_for() {   # language code -> glibc locale (as listed in /usr/share/i18n/SUPPORTED)
@@ -16,6 +17,7 @@ locale_for() {   # language code -> glibc locale (as listed in /usr/share/i18n/S
   esac
 }
 bad() { echo "{\"ok\": false, \"error\": \"$1\"}"; exit 2; }
+conf() { { grep -E "^$1=" /etc/headunit/headunit.conf 2>/dev/null || true; } | tail -1 | cut -d= -f2- | tr -d "\"'"; }
 
 case "${1:-}" in
   status)
@@ -31,8 +33,11 @@ case "${1:-}" in
 c = ctypes.CDLL("libcrypt.so.1"); c.crypt.restype = ctypes.c_char_p
 r = c.crypt(b"headunit", sys.argv[1].encode()); sys.exit(0 if r and r.decode() == sys.argv[1] else 1)' "$h" 2>/dev/null; then def=true; fi
     fi
-    printf '{"timezone": "%s", "country": "%s", "locale": "%s", "ssh": %s, "default_password": %s, "user": "%s"}\n' \
-      "$tz" "${cc:-US}" "$lang" "$([ "$ssh" = enabled ] && echo true || echo false)" "$def" "$u"
+    dt=$(conf DISPLAY_TYPE); dt=${dt:-waveshare-7.9}
+    rot=$(conf "$([ "$dt" = monitor ] && echo MONITOR_ROTATE || echo DISPLAY_ROTATE)")
+    [ -n "$rot" ] || rot=$(case "$dt" in waveshare-7.9|pi-touch-display-2) echo 90;; *) echo 0;; esac)
+    printf '{"timezone": "%s", "country": "%s", "locale": "%s", "ssh": %s, "default_password": %s, "user": "%s", "display": "%s", "rotate": %s}\n' \
+      "$tz" "${cc:-US}" "$lang" "$([ "$ssh" = enabled ] && echo true || echo false)" "$def" "$u" "$dt" "$rot"
     ;;
   country)
     [[ "${2:-}" =~ ^[A-Z]{2}$ ]] && grep -q "^$2[[:space:]]" /usr/share/zoneinfo/iso3166.tab || bad "unknown country"
@@ -61,5 +66,13 @@ r = c.crypt(b"headunit", sys.argv[1].encode()); sys.exit(0 if r and r.decode() =
       *) bad "use on or off";;
     esac
     echo '{"ok": true}';;
+  rotate)
+    # Settings > Display > Screen rotation: kept for the next start (kernel line, kanshi, touch) by the
+    # screen setup; the bridge turns the running desktop right away (wlr-randr).
+    case "${2:-}" in 0|90|180|270) ;; *) bad "use 0, 90, 180 or 270";; esac
+    dt=$(conf DISPLAY_TYPE); dt=${dt:-waveshare-7.9}
+    key=$([ "$dt" = monitor ] && echo MONITOR_ROTATE || echo DISPLAY_ROTATE)
+    /opt/headunit/setup.sh --yes --set "$key=$2" --only 20-display >/dev/null 2>&1 || bad "the screen setup didn't finish"
+    echo "{\"ok\": true, \"display\": \"$dt\", \"restart\": $([ "$dt" = pi-touch-display-2 ] && echo true || echo false)}";;
   *) bad "unknown command";;
 esac
