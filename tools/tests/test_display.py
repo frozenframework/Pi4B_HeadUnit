@@ -139,4 +139,10 @@ css = (ROOT / "apps/theme/theme.css").read_text(); js = (ROOT / "apps/theme/them
 assert "#side button { flex: 0 0 auto; min-height: 58px" in css and "#side #exitBtn { position: sticky" in css and ".more-below" in css
 assert "scrollCue(document.querySelector('main')); scrollCue($('side'))" in js and "main.scrollTop = 0" in js
 print("8) Settings: bigger menu buttons and rows, both columns scroll (Back to map stays on top), the edge fades where there's more")
+for b in ("$('rotateBtn').onclick = rotateMenu", "dropdown(b, RADII.map(", "dropdown($('avoidCams'),", "dropdown($('voicePack'),",
+          "choice('phoneScreen', 'phoneScreen',", "choice('mapView', 'mapView',", "choice('units', 'units',"):
+    assert b in js, b
+assert "RADII[(RADII.indexOf(cur) + 1)" not in js and "+ 90) % 360" not in js, "no more tap-to-cycle"
+assert "#dropdown.cols" in css and "#ddShade" in css
+print("9) settings with choices open a drop-down with all of them (radius, rotation, cameras, voice, phone, map view, units)")
 print("display: all tests passed")

@@ -37,6 +37,7 @@ function scrollCue(el) {
 }
 let mainCue = null;
 function page(id) {
+  closeDropdown();
   const main = document.querySelector('main'); if (main) main.scrollTop = 0;      // each page starts at its top
   document.querySelectorAll('.page').forEach(p => p.classList.toggle('hidden', p.id !== id));
   document.querySelector(`#side [data-page="${id}"]`)?.scrollIntoView({ block: 'center' });
@@ -93,15 +94,16 @@ function switches() {
       if (k === 'startOnMap') toast(t(S[k] ? 'set.start_map_on' : 'set.start_map_off'), 4000);
     };
   }
-  const ps = $('phoneScreen'), onMap = S.phoneScreen !== 'carplay';
-  ps.textContent = onMap ? t('set.phone_map') : t('set.phone_carplay'); ps.classList.toggle('on', onMap);
-  ps.onclick = async () => { S = await saveSettings({ phoneScreen: onMap ? 'carplay' : 'map' }); logEvent('setting', { k: 'phoneScreen', v: S.phoneScreen }); switches(); };
+  // choices (not on / off): a drop-down menu with all of them
+  const choice = (id, key, items, fallback) => {
+    const b = $(id), cur = S[key] ?? fallback;
+    b.textContent = items.find(i => i.value === cur)?.label ?? String(cur); b.classList.add('on', 'dd');
+    b.onclick = () => dropdown(b, items, cur, async (v) => { S = await saveSettings({ [key]: v }); logEvent('setting', { k: key, v }); switches(); });
+  };
+  choice('phoneScreen', 'phoneScreen', [{ value: 'map', label: t('set.phone_map') }, { value: 'carplay', label: t('set.phone_carplay') }], 'map');
   voiceRow();
-  const mv = $('mapView'), chase = S.mapView === 'chase';
-  mv.textContent = chase ? t('nav.view_chase') : t('nav.view_bird'); mv.classList.add('on');
-  mv.onclick = async () => { S = await saveSettings({ mapView: chase ? 'bird' : 'chase' }); logEvent('setting', { k: 'mapView', v: S.mapView }); switches(); };
-  const u = $('units'); u.textContent = S.units === 'imperial' ? t('set.miles') : t('set.kilometers'); u.classList.add('on');
-  u.onclick = async () => { S = await saveSettings({ units: S.units === 'imperial' ? 'metric' : 'imperial' }); switches(); };
+  choice('mapView', 'mapView', [{ value: 'bird', label: t('nav.view_bird') }, { value: 'chase', label: t('nav.view_chase') }], 'bird');
+  choice('units', 'units', [{ value: 'imperial', label: t('set.miles') }, { value: 'metric', label: t('set.kilometers') }], 'imperial');
 }
 
 // ---- Display: brightness / auto-dim (hu-dimmer applies it within a quarter second)
@@ -191,11 +193,15 @@ let rotBusy = false;
 async function rotation(st) {
   st = st || await api('/api/system').catch(() => null); if (!st) return;
   const deg = Number.isInteger(st.rotate) ? st.rotate : 0;
-  $('rotateBtn').textContent = rotBusy ? '…' : `${deg}°`; $('rotateBtn').classList.add('on'); $('rotateBtn').dataset.deg = deg;
+  $('rotateBtn').textContent = rotBusy ? '…' : `${deg}°`; $('rotateBtn').classList.add('on', 'dd'); $('rotateBtn').dataset.deg = deg;
 }
-async function rotateNext() {
+function rotateMenu() {
   if (rotBusy) return;
-  const next = ((+$('rotateBtn').dataset.deg || 0) + 90) % 360;
+  const cur = +$('rotateBtn').dataset.deg || 0;
+  dropdown($('rotateBtn'), [0, 90, 180, 270].map(d => ({ value: d, label: `${d}°` })), cur, rotateTo);
+}
+async function rotateTo(next) {
+  if (rotBusy) return;
   rotBusy = true; $('rotateBtn').textContent = '…';
   const r = await api('/api/system', { json: { rotate: next } }).catch(() => ({ ok: false }));
   rotBusy = false; logEvent('screen_rotate', { deg: next, ok: !!r.ok });
@@ -204,7 +210,7 @@ async function rotateNext() {
   rotation({ rotate: next });
 }
 function wireDisplay() {
-  $('rotateBtn').onclick = rotateNext; wireTouchTest();
+  $('rotateBtn').onclick = rotateMenu; wireTouchTest();
   $('dimAuto').onclick = async () => { S = await saveSettings({ display: { auto: !(S.display?.auto ?? true) } }); display(); };
   for (const k of ['level', 'day', 'night']) {
     const el = $(k);
@@ -247,7 +253,7 @@ async function voiceRow() {
   await loadVoices();
   const cur = curVoice();
   $('voicePack').textContent = cur?.name || (S.voicePack && S.voicePack !== 'standard' ? S.voicePack : 'Standard');
-  $('voicePack').classList.add('on');
+  $('voicePack').classList.add('on', 'dd');
   $('voiceSub').textContent = VOICE_LANG !== 'en' && cur?.language === 'en' ? t('set.voice_lang_note')
     : (cur && (cur.state !== 'ready' || cur.preload) ? `${cur.description} · ${voiceState(cur)}` : (cur?.description || t('set.voice_pack_sub')));
   if (cur?.preload || cur?.state === 'downloading') setTimeout(voiceRow, 3000);
@@ -257,7 +263,7 @@ function wireVoice() {
   $('voicePack').onclick = async () => {
     if (!VOICES.length) await loadVoices();
     if (!VOICES.length) { toast(t('set.voice_unavailable'), 4000); return; }
-    pick(t('set.voice_pack'), VOICES.map(v => ({ value: v.id, label: v.name,
+    dropdown($('voicePack'), VOICES.map(v => ({ value: v.id, label: v.name,
         sub: [v.description, v.kind === 'yours' ? t('set.voice_yours') : '', v.engine === 'piper' ? voiceState(v) : ''].filter(Boolean).join(' · ') })),
       curVoice()?.id, async (id) => {
         S = await saveSettings({ voicePack: id }); VOICES.forEach(v => { v.current = v.id === id; });
@@ -273,6 +279,39 @@ function sample(id) {
   api('/api/say', { json: { key: 'sample', pack: id, text: t('set.voice_sample_text', { name: v?.name || '' }) } }).catch(() => {});
 }
 
+// A drop-down menu under (or above) a setting's button: every choice at once, the current one ticked;
+// tap one to choose it, anywhere else to close. items: [{ value, label, sub? }].
+function dropdown(btn, items, current, onPick) {
+  closeDropdown();
+  const shade = document.createElement('div'); shade.id = 'ddShade';
+  const menu = document.createElement('div'); menu.id = 'dropdown'; menu.className = 'panel'; menu.setAttribute('role', 'listbox');
+  // many short choices (5 / 10 / ... / 50 mi): two columns, so they all fit on the short screen without scrolling
+  if (items.length > 5 && items.every(i => !i.sub && String(i.label).length <= 8)) menu.classList.add('cols');
+  for (const it of items) {
+    const el = document.createElement('button'); el.className = 'ddItem' + (it.value === current ? ' on' : '');
+    el.setAttribute('role', 'option'); el.setAttribute('aria-selected', it.value === current ? 'true' : 'false');
+    el.innerHTML = `<span class="ddTick">${it.value === current ? '✓' : ''}</span><span class="ddText"><span>${esc(it.label)}</span>${it.sub ? `<span class="sub">${esc(it.sub)}</span>` : ''}</span>`;
+    el.onclick = async (e) => { e.stopPropagation(); closeDropdown(); if (it.value !== current) await onPick(it.value); };
+    menu.appendChild(el);
+  }
+  shade.onpointerdown = (e) => { e.preventDefault(); closeDropdown(); };
+  document.body.append(shade, menu);
+  // under the button if it fits, else above; never off the screen; scrolls when it's taller than the room
+  const r = btn.getBoundingClientRect(), pad = 8, W = innerWidth, H = innerHeight;
+  menu.style.minWidth = `${Math.max(r.width, 220)}px`;
+  const mw = menu.offsetWidth, below = H - r.bottom - pad, above = r.top - pad;
+  const down = below >= Math.min(menu.scrollHeight, 260) || below >= above;
+  menu.style.maxHeight = `${Math.max(120, (down ? below : above) - 4)}px`;
+  menu.style.left = `${Math.max(pad, Math.min(r.right - mw, W - mw - pad))}px`;
+  if (down) menu.style.top = `${r.bottom + 4}px`; else menu.style.bottom = `${H - r.top + 4}px`;
+  btn.classList.add('open'); menu._btn = btn;
+  scrollCue(menu);
+  menu.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+}
+function closeDropdown() {
+  const m = document.getElementById('dropdown'); m?._btn?.classList.remove('open');
+  m?.remove(); document.getElementById('ddShade')?.remove();
+}
 function pick(title, items, current, onPick) {
   $('pickTitle').textContent = title;
   const list = $('pickList'); list.innerHTML = '';
@@ -392,11 +431,10 @@ const RADII = [5, 10, 15, 20, 25, 30, 40, 50];
 const radiusLabel = (mi) => S.units === 'metric' ? `${Math.round(mi * 1.609)} km` : `${mi} mi`;
 function searchRadiusRow() {
   const b = $('searchRadius'), cur = RADII.includes(+S.searchRadius) ? +S.searchRadius : 20;
-  b.textContent = radiusLabel(cur); b.classList.add('on');
-  b.onclick = async () => {
-    const next = RADII[(RADII.indexOf(cur) + 1) % RADII.length];
+  b.textContent = radiusLabel(cur); b.classList.add('on', 'dd');
+  b.onclick = () => dropdown(b, RADII.map(mi => ({ value: mi, label: radiusLabel(mi) })), cur, async (next) => {
     S = await saveSettings({ searchRadius: next }); logEvent('setting', { k: 'searchRadius', v: next }); searchRadiusRow();
-  };
+  });
 }
 async function maps() {
   searchRadiusRow();
@@ -408,7 +446,7 @@ async function maps() {
 // license-plate cameras (bin/hu_cameras.py): Off / Flock only / every plate reader; the list and its age
 async function camsInfo() {
   const a = $('avoidCams'), v = S.avoidCameras || 'off';
-  a.textContent = v === 'off' ? t('common.off') : v === 'all' ? t('set.cams_all') : t('set.cams_flock'); a.classList.toggle('on', v !== 'off');
+  a.textContent = v === 'off' ? t('common.off') : v === 'all' ? t('set.cams_all') : t('set.cams_flock'); a.classList.toggle('on', v !== 'off'); a.classList.add('dd');
   const r = await api('/api/cameras').catch(() => null); if (!r) return;
   const day = (x) => new Date(x * 1000).toLocaleDateString(langTag(), { month: 'short', day: 'numeric', year: 'numeric' });
   $('camsInfo').textContent = r.busy ? t('set.cams_busy') : r.error && !r.count ? t('set.cams_error', { error: r.error })
@@ -418,11 +456,11 @@ async function camsInfo() {
   if (r.busy) setTimeout(camsInfo, 3000);
 }
 function wireCams() {
-  $('avoidCams').onclick = async () => {
-    const order = ['off', 'flock', 'all'], v = order[(order.indexOf(S.avoidCameras || 'off') + 1) % 3];
+  $('avoidCams').onclick = () => dropdown($('avoidCams'), [{ value: 'off', label: t('common.off') }, { value: 'flock', label: t('set.cams_flock') },
+    { value: 'all', label: t('set.cams_all') }], S.avoidCameras || 'off', async (v) => {
     S = await saveSettings(v === 'off' ? { avoidCameras: v } : { avoidCameras: v, avoidCamerasWhich: v });
     logEvent('setting', { k: 'avoidCameras', v }); camsInfo();
-  };
+  });
   $('camsUpdate').onclick = async () => {
     const r = await api('/api/cameras', { json: { op: 'update' } }).catch(() => null);
     if (r && !r.ok) toast(t('set.cams_error', { error: r.error || '?' })); camsInfo();
