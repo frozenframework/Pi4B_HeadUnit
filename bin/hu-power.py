@@ -10,6 +10,11 @@ Key OFF -> amp off at once, then a SHUTDOWN_DELAY countdown. Key back on cancels
           relay only after the Pi has fully halted, which cuts power to everything.
 Safety:  it only "arms" after it has seen the key ON once since boot, so a Pi on the bench
           (no ignition wire) never shuts itself down.
+Screen:  SCREEN_GPIO (optional) is a "screen on" output: driven on as soon as this starts at boot -
+          before the desktop - and again at every key ON; off at key OFF (SCREEN_OFF_WITH_KEY=0 keeps
+          it on through the shutdown countdown). It can drive the Waveshare 7.9"'s backlight-enable
+          pad (Waveshare's PWM-backlight change) or a relay / MOSFET module switching the screen's 5 V.
+          SCREEN_ACTIVE=low for a relay module that switches on with a low input.
 """
 import json, os, subprocess, sys, time
 from pathlib import Path
@@ -23,7 +28,7 @@ def load_conf(path="/etc/headunit/headunit.conf"):
     return c
 
 class PowerManager:
-    def __init__(self, conf, acc, illum=None, amp=None, shutdown=None, state_file=None, now=None, reverse=None, camera=None):
+    def __init__(self, conf, acc, illum=None, amp=None, shutdown=None, state_file=None, now=None, reverse=None, camera=None, screen=None):
         self.delay = float(conf.get("SHUTDOWN_DELAY", 30)); self.amp_delay = float(conf.get("AMP_ON_DELAY", 6))
         self.mode = conf.get("POWER_MODE", "diy")
         self.acc, self.illum, self.amp = acc, illum, amp
@@ -34,6 +39,7 @@ class PowerManager:
         self.reverse, self.camera = reverse, camera
         self.cam_off_delay = float(conf.get("CAMERA_OFF_DELAY", 2)); self.cam_on = False; self.rev_off_since = None
         self.boot = now if now is not None else time.monotonic()
+        self.screen = screen; self.screen_with_key = conf.get("SCREEN_OFF_WITH_KEY", "1") != "0"
 
     def tick(self, now):
         key = self.acc.is_active
@@ -48,6 +54,8 @@ class PowerManager:
                 if now - self.rev_off_since >= self.cam_off_delay:
                     self.cam_on = False; self.camera(False); print("reverse: camera off", flush=True)
         if key:
+            if self.screen and not self.screen.value:
+                self.screen.on(); print("key on: screen on", flush=True)
             self.armed = True; self.off_since = None
             self.on_since = self.on_since if self.on_since is not None else now
             if self.amp and not self.amp.value and now - self.on_since >= self.amp_delay and now - self.boot >= self.amp_delay:
@@ -56,6 +64,8 @@ class PowerManager:
             self.on_since = None
             if self.amp and self.amp.value:
                 self.amp.off(); print("key off: amp off", flush=True)
+            if self.screen and self.screen_with_key and self.armed and self.screen.value:   # (never on the bench)
+                self.screen.off(); print("key off: screen off", flush=True)
             if self.armed and not self.done:
                 self.off_since = self.off_since if self.off_since is not None else now
                 if now - self.off_since >= self.delay:
@@ -73,10 +83,15 @@ class PowerManager:
 def main():
     C = load_conf()
     state = Path("/run/headunit/state.json"); state.parent.mkdir(parents=True, exist_ok=True)
+    from gpiozero import DigitalInputDevice, OutputDevice
+    # the screen-on output first of all, so the screen comes on as early as possible in the start
+    screen = OutputDevice(int(C["SCREEN_GPIO"]), active_high=C.get("SCREEN_ACTIVE", "high") != "low", initial_value=True) \
+        if C.get("SCREEN_GPIO") else None
+    if screen: print(f"screen on (GPIO{C['SCREEN_GPIO']})", flush=True)
     if C.get("POWER_MODE", "diy") == "none":
         state.write_text(json.dumps({"mode": "none", "acc": True, "illum": False, "armed": False})); os.chmod(state, 0o644)
-        print("power management disabled (bench mode)"); return
-    from gpiozero import DigitalInputDevice, OutputDevice
+        print("power management disabled (bench mode)")
+        while True: time.sleep(3600)                      # (holds the screen output; Restart=always would restart an exit every 2 s)
     low = lambda key: C.get(key, "low") != "high"     # DIY optocouplers pull low; CarPiHAT inputs drive high
     acc = DigitalInputDevice(int(C.get("ACC_GPIO", 3)), pull_up=low("ACC_ACTIVE"), bounce_time=0.05)
     illum = DigitalInputDevice(int(C["ILLUM_GPIO"]), pull_up=low("ILLUM_ACTIVE"), bounce_time=0.2) if C.get("ILLUM_GPIO") else None
@@ -88,7 +103,7 @@ def main():
         reverse = DigitalInputDevice(int(C["REVERSE_GPIO"]), pull_up=low("REVERSE_ACTIVE"), bounce_time=0.1)
         link = HudiyLink("headunit-power", port=int(C.get("HUDIY_API_PORT", 44405)))
         camera = link.set_reverse
-    pm = PowerManager(C, acc, illum, amp, state_file=state, reverse=reverse, camera=camera)
+    pm = PowerManager(C, acc, illum, amp, state_file=state, reverse=reverse, camera=camera, screen=screen)
     print(f"power manager: mode={pm.mode} delay={pm.delay}s", flush=True)
     while True:
         pm.tick(time.monotonic())

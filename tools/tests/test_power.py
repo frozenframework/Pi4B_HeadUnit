@@ -41,4 +41,20 @@ pin.drive_high()
 for t in range(246, 300): pm.tick(t)
 assert calls == [], "countdown must restart after key cycle"
 pm.tick(306); assert calls == ["off"]
-print("power manager: all 4 scenarios pass")
+# 5) Screen-on output (SCREEN_GPIO): on from the start, off at key off, on again at key on; never off on the bench
+def srig(conf):
+    Device.pin_factory.reset()
+    acc = DigitalInputDevice(3, pull_up=True); scr = OutputDevice(18, initial_value=True)
+    pm = hp.PowerManager({"SHUTDOWN_DELAY": "60", **conf}, acc, None, None, shutdown=lambda: None, now=0, screen=scr)
+    return pm, Device.pin_factory.pin(3), scr
+pm, pin, scr = srig({}); pin.drive_high()
+for t in range(0, 100): pm.tick(t)
+assert scr.value, "bench (key never seen): the screen stays on"
+pin.drive_low(); pm.tick(100); assert scr.value
+pin.drive_high(); pm.tick(101); assert not scr.value, "key off: screen off"
+pin.drive_low(); pm.tick(120); assert scr.value, "key back on: screen on"
+pm, pin, scr = srig({"SCREEN_OFF_WITH_KEY": "0"}); pin.drive_low(); pm.tick(0); pin.drive_high(); pm.tick(5)
+assert scr.value, "SCREEN_OFF_WITH_KEY=0: on through the countdown"
+src = open(spec.origin).read()
+assert src.index('C.get("SCREEN_GPIO")') < src.index('"power management disabled (bench mode)"'), "the screen output comes first, bench mode too"
+print("power manager: all 5 scenarios pass (screen-on output)")

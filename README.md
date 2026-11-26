@@ -98,7 +98,7 @@ sudo ./setup.sh --vehicle f250 --tier 2          # or: --vehicle miata, --tier 1
 | `10-packages` | apt packages (mpd, gpsd, espeak-ng, hfsplus…) and a Python venv with pyvalhalla |
 | `20-display` | screen setup: the Waveshare 7.9" uses the panel's own timing (EDID; `DISPLAY_FORCE_MODE=1` forces 400x1280), rotation (console + kanshi) on either HDMI port, touch mapped to the port the screen is on, no blanking, desktop autologin; `display.txt` in the SD card's headunit folder switches the screen type when nothing shows; *Settings → Display → Screen rotation* turns it 0 / 90 / 180 / 270° (touch follows, kept) |
 | `25-bootsplash` | your boot picture as the Plymouth boot screen (if you supplied one), no rainbow screen |
-| `30-power` | `gpio-poweroff` hold pin, I2C off (GPIO3 is the ignition sense), power daemon |
+| `30-power` | `gpio-poweroff` hold pin, I2C off (GPIO3 is the ignition sense), power daemon; optional screen-on output (`SCREEN_GPIO`: on at boot and key ON, off at key OFF) |
 | `40-audio` | USB audio output preferred over HDMI (WirePlumber rule) |
 | `45-dimmer` | screen dimmer service (backlight, HDMI DDC/CI, or overlay), backlight permissions, i2c-dev |
 | `50-gps` | gpsd with USB auto-detect: the VK-162 (u-blox), the Adafruit Ultimate GPS USB (CP210x, missing from Debian's list), PL2303 pucks and any receiver named GPS; another one: `GPS_USB=1234:abcd` (its id from `lsusb`); each receiver set to GPS + GLONASS + Galileo when plugged in (`GPS_SYSTEMS`; the VK-162 can only use one, so it stays on GPS) |

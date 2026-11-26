@@ -5,6 +5,8 @@ Desktop autostart, before Hudiy: everything Hudiy needs ready, in ONE quick prog
   - Hudiy's colors for the map skin (day / night) - only written if they changed (bin/hu-hudiy-theme.py)
   - Hudiy's first screen: the map (Settings > Driving > Start on the map) (bin/hu-hudiy-start.py)
   - a "desktop" mark for the start-up timeline (Settings > Developer)
+  - "screen on": a connected screen switched off is switched on; DDC/CI "power on" (screen_on)
+  - touch mapped to the HDMI port the screen is on (touch_follows_screen)
 """
 import importlib.util, sys, time
 from pathlib import Path
@@ -32,9 +34,35 @@ def touch_follows_screen(drm=Path("/sys/class/drm"), rc=Path.home() / ".config/l
     subprocess.run(["labwc", "--reconfigure"], capture_output=True, timeout=10)
     return connected[0]
 
+def screen_on(run=None):
+    """A "screen on" at every start, over HDMI: any connected screen the desktop has switched off is
+    switched on, and screens that understand DDC/CI are told "power on" (VCP D6 = 1; in the
+    background, it can take a few seconds; a screen without DDC/CI just ignores it). The wired one
+    (SCREEN_GPIO: backlight or 5 V relay) is bin/hu-power.py's. Returns the outputs switched on."""
+    import json, shutil, subprocess
+    run = run or subprocess.run
+    turned = []
+    if shutil.which("wlr-randr"):
+        try:
+            outs = json.loads(run(["wlr-randr", "--json"], capture_output=True, text=True, timeout=10).stdout or "[]")
+            for o in outs:
+                if not o.get("enabled") and o.get("modes"):
+                    run(["wlr-randr", "--output", o["name"], "--on"], capture_output=True, timeout=10); turned.append(o["name"])
+        except (ValueError, OSError, subprocess.SubprocessError):
+            pass
+    if shutil.which("ddcutil"):
+        subprocess.Popen(["timeout", "20", "ddcutil", "--noverify", "setvcp", "D6", "1"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    return turned
+
 def main():
     import hu_boot
     hu_boot.mark("desktop")
+    try:
+        on = screen_on()
+        if on: print("screen: switched on", ", ".join(on))
+    except Exception as e:
+        print("screen:", e)
     try:
         moved = touch_follows_screen()
         if moved: print("touch: mapped to", moved, "(the screen is on that HDMI port)")

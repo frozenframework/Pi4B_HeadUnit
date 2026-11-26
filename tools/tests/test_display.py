@@ -100,6 +100,23 @@ assert args == "" and done.startswith("not a screen type"), done
 svc = (ROOT / "systemd/headunit-display-switch.service").read_text()
 assert "ConditionPathExists=/boot/firmware/headunit/display.txt" in svc and "Before=display-manager.service" in svc
 print("6) display.txt on the SD card switches the screen type (and rotation) at the next start; anything else is refused")
+# screen on at every start: a connected screen the desktop left off is switched on
+ran = []
+class R:
+    def __init__(self, out=""): self.stdout = out
+def fake_run(cmd, **k):
+    ran.append(cmd)
+    return R(json.dumps([{"name": "HDMI-A-1", "enabled": False, "modes": [M(400, 1280)]}, {"name": "HDMI-A-2", "enabled": True, "modes": [M(400, 1280)]},
+                         {"name": "Writeback-1", "enabled": False, "modes": []}])) if cmd[:2] == ["wlr-randr", "--json"] else R()
+real_which = shutil.which
+hds_shutil = __import__("shutil"); hds_shutil.which = lambda n: "/usr/bin/" + n if n == "wlr-randr" else None
+try:
+    assert hds.screen_on(fake_run) == ["HDMI-A-1"] and ["wlr-randr", "--output", "HDMI-A-1", "--on"] in ran
+finally:
+    hds_shutil.which = real_which
+src = (ROOT / "bin/hu-desktop-start.py").read_text(); assert '"setvcp", "D6", "1"' in src and "start_new_session=True" in src
+print("6b) screen on at start: a screen left off is switched on; DDC/CI 'power on' sent in the background")
+
 # 5) Settings > Display > Screen rotation: the root helper checks the angle before anything changes; the
 #    bridge keeps it (helper -> setup --set DISPLAY_ROTATE / MONITOR_ROTATE) and turns the running screen
 r = subprocess.run(["bash", str(ROOT / "bin/hu-system.sh"), "rotate", "45"], capture_output=True, text=True)

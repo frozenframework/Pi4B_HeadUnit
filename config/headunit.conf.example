@@ -77,3 +77,12 @@ GPS_SYSTEMS="gps,glonass,galileo"
 # without blank numbers (they made its call screen show the same wrong name for every caller).
 # 0 = Hudiy reads them exactly as the phone sends them.
 HUDIY_CONTACTS_FILTER=1
+
+# Screen-on output (optional): a GPIO the head unit switches on at the very start of every boot and at
+# every key ON, and off at key OFF - for the Waveshare 7.9"'s backlight-enable pad (Waveshare's PWM
+# backlight change) or a relay / MOSFET module switching the screen's 5 V. GPIO18 (pin 12) is free on
+# every build. SCREEN_ACTIVE=low for relay modules that switch on with a low input.
+# SCREEN_OFF_WITH_KEY=0 keeps the screen on through the shutdown countdown.
+SCREEN_GPIO=
+SCREEN_ACTIVE=high
+SCREEN_OFF_WITH_KEY=1
