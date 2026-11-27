@@ -104,6 +104,20 @@ def pcm_wav(audio, rate):
         w.writeframes((audio * 32767.0).astype(np.int16).tobytes())
     return buf.getvalue()
 
+TTS_THREADS = int(os.environ.get("HU_TTS_THREADS", "2"))
+def lean_session(voice, model_path):
+    """Piper's voice model as onnxruntime runs it, without hogging the Pi: at most TTS_THREADS of the 4
+    cores (onnxruntime's default is all of them, so a burst of route lines starved Hudiy and the map), and
+    no spinning (by default its worker threads keep a core busy waiting for the next job after each one)."""
+    try:
+        import onnxruntime as ort
+        so = ort.SessionOptions(); so.intra_op_num_threads = TTS_THREADS; so.inter_op_num_threads = 1
+        so.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        so.add_session_config_entry("session.inter_op.allow_spinning", "0")
+        voice.session = ort.InferenceSession(str(model_path), sess_options=so, providers=["CPUExecutionProvider"])
+    except Exception as e:                       # (keep Piper's own session)
+        log.warning("voice: couldn't limit the speech engine's threads: %s", e)
+
 class Voices:
     def __init__(self, builtin: Path, data: Path, play_cmd=("pw-play", "-"), espeak="espeak-ng", prep_delay=0.05):
         self.builtin, self.data = Path(builtin), Path(data)
@@ -191,7 +205,9 @@ class Voices:
         with self._piper_lock:
             if model not in self._piper:
                 from piper import PiperVoice
-                self._piper = {model: PiperVoice.load(str(self.models / f"{model}.onnx"))}   # keep one in memory
+                v = PiperVoice.load(str(self.models / f"{model}.onnx"))
+                lean_session(v, self.models / f"{model}.onnx")
+                self._piper = {model: v}                                   # keep one in memory
             return self._piper[model]
 
     def synth_piper(self, p, text):

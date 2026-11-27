@@ -1256,7 +1256,8 @@ def bt_job(op, address=None):
             _bt["busy"] = "finding"; _bt["found"] = [d["address"] for d in speakers.find(float(C("BT_SCAN_S", "15")))]; _bt["searched"] = True
             usage("bt_speaker_find", n=len(_bt["found"]))
         elif op == "connect":
-            d = next((x for x in speakers.devices() if x["address"] == address), {"name": address})
+            d = next((x for x in speakers.devices(fresh=True) if x["address"] == address), None) \
+                or next((x for x in speakers.speakers() if x["address"] == address), {"name": address})   # (or one the scan found)
             _bt.update(busy="pairing" if not d.get("paired") else "connecting", name=d["name"])
             name = speakers.connect(address, progress=lambda step: _bt.update(busy=step))
             bt_save(add={"address": address, "name": name}); _bt["user_off"].discard(address)
@@ -1330,10 +1331,19 @@ async def bt_speaker_watch():
     if AUDIO_ROUTE:
         try: await loop.run_in_executor(None, router.set_low_delay, settings().get("btLowDelay", True))   # (used from the next WirePlumber start)
         except Exception as e: log.warning("audio: %s", e)
-    started, last_try = time.monotonic(), 0.0
+    if AUDIO_ROUTE and shutil.which("pw-dump") and C("AUDIO_WATCH", "1") == "1":
+        router.watch = hu_audio_route.PwWatch(log=log.info).start()        # PipeWire tells us what changes
+    started, last_try, last_apply = time.monotonic(), 0.0, 0.0
     while True:
+        w = router.watch
+        if w:                                                              # wake on a change (or every few seconds for reconnecting)
+            woke = await loop.run_in_executor(None, w.changed.wait, float(C("AUDIO_EVERY", "5")))
+            if woke: w.changed.clear(); await asyncio.sleep(0.4)          # (a burst of changes: look once)
+        else:
+            woke = True; await asyncio.sleep(float(C("AUDIO_EVERY", "10")))
         try:
-            if not _bt["busy"]: await loop.run_in_executor(None, audio_apply)
+            if AUDIO_ROUTE and not _bt["busy"] and (woke or time.monotonic() - last_apply > 120):
+                last_apply = time.monotonic(); await loop.run_in_executor(None, audio_apply)
         except Exception as e:
             log.warning("audio: %s", e)
         every = float(C("BT_RETRY_S", "30")) if time.monotonic() - started < 300 else 120
@@ -1341,7 +1351,7 @@ async def bt_speaker_watch():
         if shutil.which(C("BUSCTL", "busctl")) and s.get("btSpeakerAuto", True) and not _bt["busy"] and time.monotonic() - last_try >= every:
             last_try = time.monotonic()
             try:
-                devs = {d["address"]: d for d in await loop.run_in_executor(None, speakers.devices)}
+                devs = {d["address"]: d for d in await loop.run_in_executor(None, speakers.devices, True)}
                 for a in [d["address"] for d in bt_saved(s)]:
                     d = devs.get(a)
                     if not d or d["connected"] or a in _bt["user_off"] or _bt["busy"]: continue
@@ -1355,7 +1365,6 @@ async def bt_speaker_watch():
                         _bt["busy"] = None
             except Exception as e:
                 log.warning("bluetooth: %s", e)
-        await asyncio.sleep(float(C("AUDIO_EVERY", "3")))
 
 async def contacts_api(request):
     if request.method == "GET" and request.match_info.get("what") == "book":

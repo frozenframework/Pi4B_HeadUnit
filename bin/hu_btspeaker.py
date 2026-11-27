@@ -49,6 +49,7 @@ class Speakers:
         self.busctl, self.bluetoothctl, self.wpctl, self.pw_dump = busctl, bluetoothctl, wpctl, pw_dump
         self.popen = subprocess.Popen
         self.seen = {}        # address -> {name, audio, at}: found by a scan (BlueZ forgets them soon after it ends)
+        self._cache = None
 
     # -------------------------------------------------------------- BlueZ
     def _bus(self, *args, timeout=30):
@@ -56,15 +57,19 @@ class Speakers:
         if r.returncode != 0: raise RuntimeError((r.stderr or r.stdout).strip() or f"busctl failed ({r.returncode})")
         return json.loads(r.stdout)["data"] if r.stdout.strip() else None
 
-    def _objects(self):
+    def _objects(self, fresh=False):
         """Everything BlueZ knows (bin/hu_bluez.py: busctl alone fails once a device nearby advertises
-        manufacturer data, as most do after a scan)."""
-        return hu_bluez.managed_objects(self.busctl, self.run, self.bluetoothctl, jeepney=self.jeepney)
+        manufacturer data, as most do after a scan). Kept for a second: Settings and the quick menu ask
+        for the adapter and the devices together, every 1.5 s while they're open."""
+        now = time.monotonic()
+        if not fresh and self._cache and now - self._cache[0] < 1.0: return self._cache[1]
+        objs = hu_bluez.managed_objects(self.busctl, self.run, self.bluetoothctl, jeepney=self.jeepney)
+        self._cache = (now, objs); return objs
 
-    def devices(self):
+    def devices(self, fresh=False):
         """Every device BlueZ knows: address, name, paired, connected, audio, rssi (when just seen), path."""
         out = []
-        for path, ifaces in self._objects().items():
+        for path, ifaces in self._objects(fresh).items():
             d = ifaces.get("org.bluez.Device1")
             if not d: continue
             v = {k: (x or {}).get("data") for k, x in d.items()}
@@ -90,7 +95,9 @@ class Speakers:
                 ds.append({"address": a, "name": x["name"], "paired": False, "connected": False, "trusted": False,
                            "audio": x["audio"], "rssi": None, "path": None})
         for d in ds:
-            if d["address"] in self.seen and d["rssi"] is None: d["rssi"] = self.seen[d["address"]].get("rssi")
+            x = self.seen.get(d["address"])
+            if x and d["rssi"] is None: d["rssi"] = x.get("rssi")
+            if x and d["name"].replace("-", ":").upper() == d["address"].upper(): d["name"] = x["name"]   # (no name this moment: the one seen)
         return sorted(ds, key=lambda d: (not d["connected"], not d["paired"], not d["audio"], -(d["rssi"] or -999), d["name"].lower()))
 
     def _scan(self, seconds, until=None):
@@ -103,7 +110,7 @@ class Speakers:
         try:
             while True:
                 done = p.poll() is not None or time.monotonic() > end
-                try: devs = self.devices()
+                try: devs = self.devices(fresh=True)
                 except Exception: devs = []
                 for d in devs:
                     named = d["name"] and d["name"].replace("-", ":").upper() != d["address"].upper()
@@ -124,7 +131,7 @@ class Speakers:
         return self.speakers(everything)
 
     def _dev(self, address):
-        d = next((d for d in self.devices() if d["address"].upper() == address.upper()), None)
+        d = next((d for d in self.devices(fresh=True) if d["address"].upper() == address.upper()), None)
         if not d: raise RuntimeError("org.bluez.Error.DoesNotExist")
         return d
 

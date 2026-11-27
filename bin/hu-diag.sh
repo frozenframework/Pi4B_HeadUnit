@@ -60,6 +60,31 @@ report() {
   systemd-analyze critical-chain graphical.target 2>/dev/null | head -30
   sec "desktop autostart"; echo "-- $H/.config/labwc/autostart"; cat "$H/.config/labwc/autostart" 2>&1; echo "-- /etc/xdg/labwc/autostart"; cat /etc/xdg/labwc/autostart 2>&1
   sec "programs running"; ps -eo pid,etime,pcpu,rss,user,args --sort=start_time | grep -iE 'hudiy|labwc|lightdm|kanshi|pcmanfm|wf-panel|hu-|squeek|splash|obexd|pipewire|gpsd|mpd' | grep -v grep
+  sec "what the head-unit bridge is busy with (CPU over 5 s, then a py-spy sample)"
+  bp=$(pgrep -f 'bin/hu-bridge.py' | head -1)
+  if [ -n "$bp" ]; then
+    hz=$(getconf CLK_TCK); t0=$(awk '{print $14+$15}' /proc/"$bp"/stat); sleep 5; t1=$(awk '{print $14+$15}' /proc/"$bp"/stat)
+    echo "bridge (pid $bp): $(( (t1 - t0) * 100 / hz / 5 ))% of one core over 5 s; threads: $(ls /proc/"$bp"/task | wc -l)"
+    for t in /proc/"$bp"/task/*; do printf '%s %s\n' "$(awk '{print $14+$15}' "$t/stat")" "$(cat "$t/comm")"; done | sort -rn | head -6 | sed 's/^/  thread CPU ticks since start: /'
+    SPY=/opt/headunit-venv/bin/py-spy
+    if [ -x "$SPY" ]; then
+      timeout 20 "$SPY" record --pid "$bp" --duration 8 --rate 50 --format raw --output /tmp/hu-spy.txt --nonblocking >/dev/null 2>&1
+      python3 - /tmp/hu-spy.txt <<'PY' 2>&1
+import collections, re, sys
+leaf, mine, total = collections.Counter(), collections.Counter(), 0
+for line in open(sys.argv[1]):
+    stack, _, n = line.rstrip().rpartition(" ")
+    if not n.isdigit(): continue
+    n = int(n); total += n; frames = stack.split(";")
+    leaf[frames[-1][:110]] += n
+    ours = [f for f in frames if re.search(r"\((hu[-_][\w-]+\.py|hu-bridge\.py)", f)]
+    mine[(ours[-1] if ours else frames[-1])[:110]] += n
+print(f"py-spy: {total} busy samples in 8 s at 50/s = about {total * 100 // 400}% of one core")
+print("busiest head-unit code:"); [print(f"  {n:5d}  {f}") for f, n in mine.most_common(10)]
+print("busiest functions (anywhere):"); [print(f"  {n:5d}  {f}") for f, n in leaf.most_common(8)]
+PY
+    else echo "py-spy not installed (comes with the next update)"; fi
+  fi
   sec "failed services"; systemctl --failed --no-pager; asuser systemctl --user --failed --no-pager 2>&1
   sec "head-unit services"; for s in headunit-power headunit-update-apply headunit-update-verify headunit-swc; do systemctl status "$s" --no-pager -n 0 2>&1 | head -3; done
   for s in headunit-bridge headunit-dimmer mpd; do asuser systemctl --user status "$s" --no-pager -n 15 2>&1 | head -25; done

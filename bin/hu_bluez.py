@@ -55,6 +55,7 @@ def via_bluetoothctl(bluetoothctl="bluetoothctl", run=subprocess.run):
                                                           "Powered": {"data": bool(re.search(r"Powered: yes", show))}}}
     for mac in re.findall(r"^Device ([0-9A-F:]{17})", out("devices"), re.M):
         info, props = out("info", mac), {"Address": {"data": mac}, "UUIDs": {"data": []}}
+        if "Device " + mac not in info: continue                      # (gone between the two questions)
         for line in info.splitlines():
             k, _, v = line.strip().partition(": ")
             if k in INFO:

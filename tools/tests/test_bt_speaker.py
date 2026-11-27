@@ -33,8 +33,8 @@ sp = B.Speakers(sleep=lambda s: time.sleep(min(s, 0.3)))
 assert [d["name"] for d in sp.speakers()] == ["Old speaker"], "before a scan: only the paired speaker; never the phone"
 found = [d["name"] for d in sp.find(3)]
 assert found == ["Old speaker", "JBL Flip 6", "Galaxy Buds"], ("after a scan: the new ones too (strongest first), not the TV", found, sp.seen)
-assert not any(d["rssi"] for d in sp.devices() if d["name"] == "JBL Flip 6"); time.sleep(0.7)
-assert "JBL Flip 6" not in [d["name"] for d in sp.devices()], \
+assert not any(d["rssi"] for d in sp.devices(fresh=True) if d["name"] == "JBL Flip 6"); time.sleep(0.7)
+assert "JBL Flip 6" not in [d["name"] for d in sp.devices(fresh=True)], \
     "like BlueZ: the signal is gone when the scan ends, and the unpaired one soon after"
 assert [d["name"] for d in sp.speakers()] == ["Old speaker", "JBL Flip 6", "Galaxy Buds"], "still listed from the scan"
 assert "Living room TV" in [d["name"] for d in sp.speakers(everything=True)], "Show every device found"

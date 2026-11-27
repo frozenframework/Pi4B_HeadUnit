@@ -83,18 +83,40 @@ assert r.set_low_delay(True) and not r.set_low_delay(True) and "aptx_ll" in (T /
 assert r.set_low_delay(False) and "bluez5.codecs" not in (T / "wp/52-headunit-bt.conf").read_text()
 print("1) everyone hears everything (car too when on), the equalizer stays on the car, directions to the driver only, a real microphone, low delay")
 
+# 2) PwWatch: one pw-dump --monitor; looks again only when something that decides where sound goes changed
+w = A.PwWatch()
+w.feed(BASE + [meta("hudiy_equalizer_sink") | {"id": 34}])
+assert w.ready.is_set() and w.changed.is_set() and A.Snapshot(w.objects()).default("sink") == "hudiy_equalizer_sink"
+w.changed.clear()
+w.feed([{"id": 99, "type": "PipeWire:Interface:Client", "info": {"change-mask": ["props"], "props": {"application.name": "wpctl"}}}, {"id": 99, "info": None}])
+assert not w.changed.is_set(), "wpctl / pw-metadata coming and going (our own calls) isn't a change"
+w.feed([{"id": 60, "type": "PipeWire:Interface:Node", "info": {"change-mask": ["state"], "state": "running", "props": {"node.name": "mpd", "media.class": "Stream/Output/Audio"}}}])
+assert not w.changed.is_set(), "a stream starting / pausing isn't either"
+w.feed([node(70, "bluez_output.AA_BB_CC_00_11_22.1", "Audio/Sink")]); assert w.changed.is_set(); w.changed.clear()
+w.feed([{"id": 34, "type": "PipeWire:Interface:Metadata", "props": {"metadata.name": "default"}, "info": None,
+         "metadata": [{"subject": 0, "key": "default.audio.sink", "value": {"name": "hu_all"}}, {"subject": 62, "key": "target.object", "value": "x"}]}])
+s2 = A.Snapshot(w.objects()); assert w.changed.is_set() and s2.default("sink") == "hu_all" and s2.default("source") == "alsa_input.usb-mic" and s2.target(62) == "x"
+w.changed.clear(); w.feed([{"id": 34, "type": "PipeWire:Interface:Metadata", "info": None, "metadata": [{"subject": 62, "key": "target.object", "value": None}]}])
+assert A.Snapshot(w.objects()).target(62) is None
+w.changed.clear(); w.feed([{"id": 70, "info": None}]); assert w.changed.is_set() and 70 not in A.Snapshot(w.objects()).nodes
+r2 = A.Router(T / "r2.json", T, run=lambda *a, **k: (_ for _ in ()).throw(AssertionError("no pw-dump while the watch is up")), popen=Fake().popen)
+r2.watch = w; assert r2.snapshot().default("sink") == "hu_all"
+print("2) one pw-dump --monitor keeps the picture: outputs, streams, links and defaults wake the bridge; its own wpctl calls and play / pause don't")
+
 if os.environ.get("HU_TEST_PIPEWIRE") == "1" and shutil.which("pipewire") and shutil.which("pw-cli"):
     sh = lambda c: subprocess.run(c, shell=True, capture_output=True, text=True)
     for mac in ("AA_BB_CC_00_11_99", "DE_AD_BE_EF_00_99"):
-        sh(f'pw-cli create-node adapter "{{ factory.name=support.null-audio-sink node.name=bluez_output.{mac}.1 media.class=Audio/Sink object.linger=false audio.position=[FL FR] }}"')
+        sh(f'pw-cli create-node adapter "{{ factory.name=support.null-audio-sink node.name=bluez_output.{mac}.1 media.class=Audio/Sink object.linger=true audio.position=[FL FR] }}"')
     live = A.Router(T / "live.json", T, wp_conf_dir=T / "wp2", log=print)
     try:
         live.apply(driver="car"); time.sleep(3); o = live.apply(driver="car"); time.sleep(2)
         s = live.snapshot(); names = {n["name"] for n in s.nodes.values()}
         assert s.default("sink") == "hu_all" and any(n.startswith("output.hu_all_bluez_output") for n in names), (s.default("sink"), names)
-        print("2) real PipeWire: everyone's output made and set as the default")
+        print("3) real PipeWire: everyone's output made and set as the default")
     finally:
         live.stop()
+        for n in A.Router(T / "x.json", T).snapshot().nodes.values():          # (the stand-in headphones go again)
+            if n["name"].endswith("_99.1"): sh(f"pw-cli destroy {n['id']}")
 else:
-    print("2) real PipeWire check skipped (HU_TEST_PIPEWIRE=1 with a running PipeWire)")
+    print("3) real PipeWire check skipped (HU_TEST_PIPEWIRE=1 with a running PipeWire)")
 print("audio route: all tests passed")

@@ -148,9 +148,11 @@ async function sound() {
   b.onclick = () => dropdown(b, items, cur, async (v) => { S = await saveSettings({ btDriver: v }); logEvent('setting', { k: 'btDriver', v: v === 'car' ? 'car' : 'bt' }); sound(); });
   const carForced = cur === 'car', c = $('btCarToo');
   c.disabled = carForced; c.textContent = onOff(carForced || S.btCarToo); c.classList.toggle('on', carForced || !!S.btCarToo);
-  mics();
+  if (Date.now() - micsAt > 10000) mics();             // (the microphone list changes rarely: not every refresh)
 }
+let micsAt = 0;
 async function mics() {
+  micsAt = Date.now();
   const r = await api('/api/audio/mics').catch(() => null); if (!r) return;
   const items = [{ value: 'auto', label: t('set.mic_auto') }, ...(r.mics || []).map(m => ({ value: m.name, label: m.desc }))];
   const cur = items.some(i => i.value === r.setting) ? r.setting : 'auto', b = $('micBtn');

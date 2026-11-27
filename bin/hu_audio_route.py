@@ -20,9 +20,12 @@ The microphone (Settings > Sound > Microphone): Hudiy records from the default s
 Android Auto, Siri, calls). "auto" = the best real microphone (USB first), never a dummy; or one by name.
 
 Talks to PipeWire with pw-dump (what's there), wpctl set-default and pw-metadata target.object (where a
-stream goes).
+stream goes). What's there comes from ONE long-running `pw-dump --monitor` (PwWatch), which only prints
+what changes: the bridge looks again only when an output, a stream, a link or a default changed. (1.2.53
+to 1.2.56 ran a full pw-dump every 3 seconds - and every 1.5 s more with Settings > Sound open - a steady
+few percent of the Pi's CPU for nothing most of the time.)
 """
-import hashlib, json, os, re, subprocess, time
+import hashlib, json, os, re, subprocess, threading, time
 from pathlib import Path
 
 ALL = "hu_all"
@@ -104,6 +107,65 @@ class Snapshot:
     def linked_to(self, node_id):
         return [self.nodes[b] for a, b in self.links if a == node_id and b in self.nodes]
 
+class PwWatch:
+    """PipeWire's objects, kept up to date by one `pw-dump --monitor`: its first answer is everything,
+    then only the objects that change (a removed one as {"id": n, "info": null}; the default-metadata
+    as just the keys that changed). `changed` is set when something that decides where sound goes
+    changed: an output / stream added, removed or renamed, a link, a default or a stream's target."""
+    def __init__(self, popen=subprocess.Popen, log=None, cmd=("pw-dump", "--monitor", "--no-colors")):
+        self.popen, self.log, self.cmd = popen, log or (lambda *a: None), list(cmd)
+        self.objs, self.meta, self.lock = {}, {}, threading.Lock()
+        self.changed, self.ready, self.proc, self.stopping = threading.Event(), threading.Event(), None, False
+    def start(self):
+        threading.Thread(target=self._run, daemon=True, name="pw-watch").start(); return self
+    def stop(self):
+        self.stopping = True
+        if self.proc and self.proc.poll() is None: self.proc.terminate()
+    def _run(self):
+        while not self.stopping:
+            try:
+                self.proc = self.popen(self.cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
+                buf = []
+                for line in self.proc.stdout:
+                    buf.append(line)
+                    if line.rstrip("\n") == "]":                      # one whole answer (a top-level JSON array)
+                        try: self.feed(json.loads("".join(buf)))
+                        except ValueError as e: self.log(f"audio: pw-dump: {e}")
+                        buf = []
+            except OSError as e:
+                self.log(f"audio: pw-dump --monitor: {e}")
+            self.ready.clear()
+            if not self.stopping: time.sleep(5)                     # (PipeWire restarted, e.g. Low delay): again
+    def feed(self, items):
+        hit = not self.ready.is_set()
+        with self.lock:
+            for o in items:
+                i = o.get("id")
+                if o.get("info") is None and "type" not in o:           # removed
+                    old = self.objs.pop(i, None); self.meta.pop(i, None)
+                    hit = hit or (old or {}).get("type") in ("PipeWire:Interface:Node", "PipeWire:Interface:Link")
+                    continue
+                t = o.get("type", "")
+                if t == "PipeWire:Interface:Metadata":
+                    entries = self.meta.setdefault(i, {})
+                    for m in o.get("metadata") or []:
+                        k = (m.get("subject"), m.get("key"))
+                        if m.get("value") is None: entries.pop(k, None)
+                        else: entries[k] = m
+                    self.objs[i] = {**self.objs.get(i, {}), **{k: v for k, v in o.items() if k != "metadata"}}
+                    hit = hit or (o.get("props") or {}).get("metadata.name") == "default" or (self.objs[i].get("props") or {}).get("metadata.name") == "default"
+                    continue
+                new = i not in self.objs
+                self.objs[i] = o
+                mask = (o.get("info") or {}).get("change-mask") or []
+                if t == "PipeWire:Interface:Link" and new: hit = True
+                elif t == "PipeWire:Interface:Node" and (new or "props" in mask): hit = True
+        self.ready.set()
+        if hit: self.changed.set()
+    def objects(self):
+        with self.lock:
+            return [{**o, "metadata": list(self.meta[i].values())} if i in self.meta else o for i, o in self.objs.items()]
+
 class Router:
     def __init__(self, state_file, conf_dir, wp_conf_dir=None, run=subprocess.run, popen=subprocess.Popen, log=None):
         self.state_file, self.conf_dir = Path(state_file), Path(conf_dir)
@@ -112,11 +174,13 @@ class Router:
         self.helper, self.helper_conf = None, None
         self.voice_target, self.lead = None, 0.0
         self.pinned, self.aimed = {}, {}        # node id -> what we set target.object to
+        self.watch = None                       # a PwWatch (the bridge starts one): no pw-dump per look
         try: self.state = json.loads(self.state_file.read_text())
         except (OSError, ValueError): self.state = {}
 
     # -------------------------------------------------------------- PipeWire calls
     def snapshot(self):
+        if self.watch and self.watch.ready.is_set(): return Snapshot(self.watch.objects())
         r = self.run(["pw-dump"], capture_output=True, text=True, timeout=15)
         return Snapshot(json.loads(r.stdout or "[]"))
     def _set_default(self, node):
@@ -220,3 +284,4 @@ class Router:
 
     def stop(self):
         self._helper_down()
+        if self.watch: self.watch.stop()
