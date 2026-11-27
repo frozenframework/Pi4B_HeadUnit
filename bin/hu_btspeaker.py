@@ -1,17 +1,15 @@
 """
 A Bluetooth speaker for the head unit's sound (Settings > Sound > Bluetooth speaker).
 
-While a speaker is connected, everything the head unit plays goes to it instead of the car's speakers:
-music (MPD), the radio, Hudiy (CarPlay / Android Auto, its calls) and the spoken directions - they all
-play through PipeWire, and the speaker becomes PipeWire's default output. Disconnected or out of range:
-PipeWire goes back to the car's output by itself.
+Any number of headphones / speakers can be connected; where the sound goes then (everyone, the car's
+speakers too or not, directions only for the driver) is bin/hu_audio_route.py.
 
   find     a short Bluetooth scan (bluetoothctl keeps the scan open for its --timeout; BlueZ stops a
            scan the moment the program that asked for it goes away, so a one-off D-Bus call can't);
            speakers / headphones are the devices with the "Audio Sink" profile or an audio icon / class
   connect  pair if needed (most speakers pair with no PIN), trust (so it may reconnect), connect its
-           audio profile, then make it PipeWire's default output
-  disconnect / forget   back to the car's output; forget also unpairs
+           audio profile, wait for its sound output to show up in PipeWire
+  disconnect / forget   forget also unpairs
 The bridge keeps reconnecting the saved speaker while "Reconnect by itself" is on (bin/hu-bridge.py).
 
 BlueZ is reached with busctl on the system bus (the head-unit user is in the bluetooth group), the same
@@ -104,20 +102,20 @@ class Speakers:
             except RuntimeError as e:
                 if "AlreadyConnected" not in str(e) and "InProgress" not in str(e): raise
         progress("sound")
-        if not self.route_to(address): raise RuntimeError("no_sink")
-        return d["name"]
+        for _ in range(20):                                   # its sound output shows up a moment after connecting
+            if self.sink_for(address): return d["name"]
+            self.sleep(0.5)
+        raise RuntimeError("no_sink")
 
     def disconnect(self, address):
         d = self._dev(address)
         if d["connected"]: self._bus("call", "org.bluez", d["path"], "org.bluez.Device1", "Disconnect", timeout=20)
-        self.route_to_car()
 
     def forget(self, address):
         try: d = self._dev(address)
         except RuntimeError: d = None
         path, _ = self.adapter()
         if d and path: self._bus("call", "org.bluez", path, "org.bluez.Adapter1", "RemoveDevice", "o", d["path"], timeout=20)
-        self.route_to_car()
 
     # -------------------------------------------------------------- PipeWire
     def _sinks(self):
@@ -133,27 +131,3 @@ class Speakers:
     def sink_for(self, address):
         mac = address.upper(); under = mac.replace(":", "_")
         return next((s for s in self._sinks() if s["bt"].upper() == mac or under in s["name"].upper()), None)
-
-    def route_to(self, address, wait=10):
-        """Make the speaker PipeWire's default output (its sound node shows up a moment after connecting)."""
-        for _ in range(int(wait * 2)):
-            s = self.sink_for(address)
-            if s:
-                self.run([self.wpctl, "set-default", str(s["id"])], capture_output=True, timeout=10)
-                return True
-            self.sleep(0.5)
-        return False
-
-    def route_to_car(self):
-        """Back to the car's output (the best one that isn't Bluetooth), so it doesn't wait for a timeout."""
-        car = sorted((s for s in self._sinks() if not s["bt"] and not s["name"].startswith("bluez_")), key=lambda s: -s["priority"])
-        if car: self.run([self.wpctl, "set-default", str(car[0]["id"])], capture_output=True, timeout=10)
-        return bool(car)
-
-    def default_is(self, address):
-        """Is the speaker the output in use right now?"""
-        try:
-            r = self.run([self.wpctl, "inspect", "@DEFAULT_AUDIO_SINK@"], capture_output=True, text=True, timeout=10)
-            return address.upper().replace(":", "_") in (r.stdout or "").upper()
-        except (OSError, subprocess.SubprocessError):
-            return False

@@ -46,10 +46,14 @@
     <div class="opt"><div><b data-i18n="set.hudiy_colors">Skin Hudiy with the map skin</b><div class="sub" data-i18n="set.hudiy_colors_sub">Colors, backgrounds, and CarPlay / Android Auto day or night look</div></div><button id="syncHudiyColors" class="sw"></button></div>
   </section>
   <section id="sound" class="page hidden">
-    <div class="opt"><div><b data-i18n="set.bt_speaker">Bluetooth speaker</b><div class="sub" data-i18n="set.bt_speaker_sub">Play everything (music, CarPlay or Android Auto, directions and calls) on a Bluetooth speaker instead of the car's speakers. Put the speaker in pairing mode, then tap Find speakers.</div><div id="btInfo" class="sub"></div></div>
-      <button id="btFind" class="primary" data-log="bt_find" data-i18n="set.bt_find">Find speakers</button></div>
+    <div class="opt"><div><b data-i18n="set.bt_speaker">Bluetooth headphones &amp; speakers</b><div class="sub" data-i18n="set.bt_speaker_sub">Connect one or more: everyone hears the music, CarPlay or Android Auto and calls. Put a new one in pairing mode, then tap Find devices.</div><div id="btInfo" class="sub"></div></div>
+      <button id="btFind" class="primary" data-log="bt_find" data-i18n="set.bt_find">Find devices</button></div>
     <div id="btList"></div>
+    <div class="opt"><div><b data-i18n="set.bt_driver">Directions go to</b><div class="sub" data-i18n="set.bt_driver_sub">The driver's headphones, or the car's speakers. Passengers hear everything else, but not the directions.</div></div><button id="btDriver" class="sw" data-log="bt_driver"></button></div>
+    <div class="opt"><div><b data-i18n="set.bt_car_too">Car speakers too</b><div class="sub" data-i18n="set.bt_car_too_sub">Keep the car's speakers playing while headphones are connected (always on while the directions go to the car's speakers)</div></div><button id="btCarToo" class="sw" data-log="bt_car_too"></button></div>
+    <div class="opt"><div><b data-i18n="set.bt_low_delay">Low delay</b><div class="sub" data-i18n="set.bt_low_delay_sub">Uses the quickest Bluetooth sound (aptX Low Latency or FastStream when the headphones have it, else SBC) instead of AAC, aptX HD or LDAC, which lag more. Directions also start a moment early to make up for the lag.</div></div><button id="btLowDelay" class="sw" data-log="bt_low_delay"></button></div>
     <div class="opt"><div><b data-i18n="set.bt_auto">Reconnect by itself</b><div class="sub" data-i18n="set.bt_auto_sub">Connects the saved speaker when the head unit starts or the speaker is turned on</div></div><button id="btSpeakerAuto" class="sw" data-log="bt_auto"></button></div>
+    <div class="opt"><div><b data-i18n="set.mic">Microphone</b><div class="sub" data-i18n="set.mic_sub">For calls, Siri and Google Assistant. Automatic picks the USB microphone.</div><div id="micInfo" class="sub"></div></div><button id="micBtn" class="sw" data-log="mic_pick"></button></div>
   </section>
   <section id="region" class="page hidden">
     <div class="opt"><div><b data-i18n="set.language">Language</b><div class="sub" data-i18n="set.language_sub">Head-unit screens and spoken directions change right away</div></div><button id="langBtn" class="sw" data-log="pick_language"></button></div>

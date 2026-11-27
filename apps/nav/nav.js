@@ -712,12 +712,14 @@ function guide() {
   $('etaDist').textContent = fmtDist(remaining, state.units);
   // voice prompts: about half a mile out (highway) or 1000 ft (city), then right before the turn
   const ni = idx >= 0 ? idx : rt.maneuvers.length - 1, P = prompts(rt, ni), key = `${idx}`;
-  if (toNext < P.far && toNext > 120 && !state.spoken.has(key + 'f')) {
+  // through Bluetooth the words arrive a moment late (state.audioLead seconds): start them that much earlier
+  const early = state.speed * (state.audioLead || 0);
+  if (toNext - early < P.far && toNext > 120 && !state.spoken.has(key + 'f')) {
     state.spoken.add(key + 'f');
     if (toNext >= P.far * 0.6) say(P.heads.text, P.heads.key, P.heads.vars);     // the words spoken ahead of time
     else { const dist = sayDist(toNext); say(t('nav.in_dist', { dist, text: P.txt }), 'in_dist', { dist, text: P.txt }); }
   }
-  if (toNext <= 60 + state.speed * 3 && !state.spoken.has(key + 'n')) {
+  if (toNext - early <= 60 + state.speed * 3 && !state.spoken.has(key + 'n')) {
     state.spoken.add(key + 'n'); say(P.now.text, P.now.key, P.now.vars);
     if (P.quick) state.spoken.add(`${idx + 1}f`);     // its own heads-up would come right after: skip it
   }
@@ -1299,6 +1301,7 @@ async function main() {
   setInterval(async () => {
     const st = await api('/api/status').catch(() => null); if (!st) return;
     state.night = !!st.night; applyNight();
+    state.audioLead = +(st.audio?.lead || 0);          // Bluetooth headphones: their sound comes this much later
     showContactsChip(st.contactsSync);
     if (st.theme && st.theme !== state.theme?.id && !PREVIEW && !params.get('theme')) setTheme(st.theme, false);   // day/night skins: sunrise/sunset
   }, 10000);

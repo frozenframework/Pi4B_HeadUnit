@@ -1,6 +1,6 @@
-"""Settings > Sound > Bluetooth speaker: find speakers (not phones), pair + trust + connect + make it the
-sound output, disconnect / forget back to the car's output, reconnect the saved one by itself, errors in
-words. BlueZ, bluetoothctl and PipeWire are stand-ins (tools/tests/fake_bt.py)."""
+"""Settings > Sound > Bluetooth headphones & speakers: find them (not phones), pair + trust + connect (and
+wait for its sound output), several at once, disconnect / forget, reconnect the saved ones by itself (also
+one saved by 1.2.52 as btSpeaker), errors in words. Where the sound goes is test_audio_route.py. BlueZ, bluetoothctl and PipeWire are stand-ins (tools/tests/fake_bt.py)."""
 import json, os, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
@@ -32,23 +32,22 @@ assert [d["name"] for d in sp.find(1)] == ["Old speaker", "JBL Flip 6"], "after 
 steps = []
 assert sp.connect(SPK, progress=steps.append) == "JBL Flip 6" and steps == ["pairing", "connecting", "sound"], steps
 s = state(); d = next(x for x in s["devices"] if x["address"] == SPK)
-assert d["paired"] and d["trusted"] and d["connected"] and s["default"] == bt_sink(SPK), s
+assert d["paired"] and d["trusted"] and d["connected"] and bt_sink(SPK), s
 assert any(c[0] == "busctl" and "ConnectProfile" in c and B.A2DP_SINK in c for c in s["calls"]), "connects its audio profile"
-assert sp.default_is(SPK)
 sp.disconnect(SPK); s = state()
-assert s["default"] == 50 and not next(x for x in s["devices"] if x["address"] == SPK)["connected"], "back to the car's output (the UCA202)"
+assert not next(x for x in s["devices"] if x["address"] == SPK)["connected"] and not bt_sink(SPK)
 sp.forget(OLD); assert OLD not in [x["address"] for x in state()["devices"]]
 fresh(); st = fresh(); st["devices"][2]["fail"] = "ConnectProfile"; (T / "st.json").write_text(json.dumps(st))
 try: sp.connect(OLD); raise AssertionError("should fail")
 except RuntimeError as e: assert B.friendly(e) == "answer", e
 assert B.friendly("org.bluez.Error.AuthenticationFailed") == "pair" and B.friendly("Access denied: AccessDenied") == "permission"
 assert B.is_audio({"Class": 0x240414}) and not B.is_audio({"Class": 0x5a020c})       # a speaker's class yes, a phone's no
-print("1) finds speakers (not phones), pairs + trusts + connects the audio profile, sound follows; disconnect / forget: back to the car")
+print("1) finds speakers (not phones), pairs + trusts + connects the audio profile and waits for its sound output; disconnect / forget")
 
 # 2) through the bridge: Settings' calls, the saved speaker, reconnecting by itself
 fresh()
 s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
-(T / "hu.conf").write_text(f"BRIDGE_PORT={port}\nPHONE_LINK=0\nCONTACTS=0\nDIAG_AUTO=0\nROUTING_WARM_DELAY=9999\nBT_SCAN_S=1\nBT_START_WAIT=0\nBT_RETRY_S=1\n")
+(T / "hu.conf").write_text(f"BRIDGE_PORT={port}\nPHONE_LINK=0\nCONTACTS=0\nDIAG_AUTO=0\nROUTING_WARM_DELAY=9999\nBT_SCAN_S=1\nBT_START_WAIT=0\nBT_RETRY_S=1\nAUDIO_ROUTE=0\nAUDIO_EVERY=0.5\n")
 for x in ("user", "usage", "run", "data"): (T / x).mkdir(exist_ok=True)
 env = {**os.environ, "HU_CONF": str(T / "hu.conf"), "USER_DIR": str(T / "user"), "DATA_DIR": str(T / "data"), "APP_DIR": str(ROOT / "apps"),
        "USAGE_LOG_DIR": str(T / "usage"), "MEDIA_ROOT": str(T / "media"), "POWER_STATE_FILE": str(T / "pst.json"), "HOME": str(T), "XDG_RUNTIME_DIR": str(T / "run")}
@@ -66,7 +65,7 @@ try:
     for _ in range(80):
         try: r = call("/api/bt-speaker"); break
         except OSError: time.sleep(0.25)
-    assert r["available"] and r["saved"] is None and [d["name"] for d in r["devices"]] == ["Old speaker"] and not r["playing"], r
+    assert r["available"] and r["saved"] == [] and [d["name"] for d in r["devices"]] == ["Old speaker"] and not r["playing"] and r["driver"] == "car", r
     try: call("/api/bt-speaker", {"op": "connect", "address": "nonsense"}); raise AssertionError("bad address accepted")
     except urllib.error.HTTPError as e: assert e.code == 400
     call("/api/bt-speaker", {"op": "find"})
@@ -74,29 +73,37 @@ try:
     assert [d["name"] for d in r["devices"]] == ["Old speaker", "JBL Flip 6"] and r["devices"][1]["new"], r
     call("/api/bt-speaker", {"op": "connect", "address": SPK})
     r = until(lambda r: not r["busy"] and r["playing"], "connect")
-    assert r["playing"] == "JBL Flip 6" and r["saved"] == {"address": SPK, "name": "JBL Flip 6"} and state()["default"] == bt_sink(SPK), r
-    assert call("/api/settings")["btSpeaker"]["address"] == SPK
+    assert r["playing"] == ["JBL Flip 6"] and r["saved"] == [{"address": SPK, "name": "JBL Flip 6"}], r
+    call("/api/bt-speaker", {"op": "connect", "address": OLD})                  # a second one: both play
+    r = until(lambda r: not r["busy"] and len(r["playing"]) == 2, "second")
+    assert sorted(r["playing"]) == ["JBL Flip 6", "Old speaker"] and len(r["saved"]) == 2, r
+    assert call("/api/settings", {"btDriver": OLD})["btDriver"] == OLD and call("/api/bt-speaker")["driver"] == OLD
+    call("/api/bt-speaker", {"op": "forget", "address": OLD})
+    r = until(lambda r: not r["busy"] and len(r["saved"]) == 1, "forget the driver's")
+    assert r["driver"] == "car", "forgetting the driver's headphones: directions back to the car"
+    assert [d["address"] for d in call("/api/settings")["btSpeakers"]] == [SPK]
     call("/api/bt-speaker", {"op": "disconnect", "address": SPK})
     r = until(lambda r: not r["busy"] and not r["playing"], "disconnect"); time.sleep(2.5)
-    assert state()["default"] == 50 and not call("/api/bt-speaker")["playing"], "after Disconnect it stays off (no reconnect)"
+    assert not call("/api/bt-speaker")["playing"], "after Disconnect it stays off (no reconnect)"
     # the head unit restarts with the speaker saved: it reconnects by itself, and the sound goes to it
     b.terminate(); b.wait(5)
+    st = json.loads((T / "user/settings.json").read_text()); st.pop("btSpeakers"); st["btSpeaker"] = {"address": SPK, "name": "JBL Flip 6"}
+    (T / "user/settings.json").write_text(json.dumps(st))                       # (saved the 1.2.52 way)
     b = subprocess.Popen([sys.executable, str(ROOT / "bin/hu-bridge.py")], env=env, stdout=open(T / "b2.log", "w"), stderr=subprocess.STDOUT)
     for _ in range(80):
         try: call("/api/bt-speaker"); break
         except OSError: time.sleep(0.25)
-    r = until(lambda r: r["playing"] == "JBL Flip 6", "reconnect by itself")
-    assert state()["default"] == bt_sink(SPK), state()
+    r = until(lambda r: r["playing"] == ["JBL Flip 6"], "reconnect by itself")
     # it fails: said in words
-    st = state(); st["devices"][2]["fail"] = "Pair"; st["devices"][2]["paired"] = False; st["devices"][2]["error"] = "org.bluez.Error.AuthenticationFailed"; (T / "st.json").write_text(json.dumps(st))
+    st = state(); st["devices"].append({"address": OLD, "name": "Old speaker", "icon": "audio-speakers"}); st["devices"][-1]["fail"] = "Pair"; st["devices"][-1]["error"] = "org.bluez.Error.AuthenticationFailed"; (T / "st.json").write_text(json.dumps(st))
     call("/api/bt-speaker", {"op": "connect", "address": OLD})
     r = until(lambda r: not r["busy"] and r["error"], "pair failure")
     assert r["error"] == "pair" and r["name"] == "Old speaker", r
     call("/api/bt-speaker", {"op": "forget", "address": SPK})
-    r = until(lambda r: not r["busy"] and r["saved"] is None, "forget")
+    r = until(lambda r: not r["busy"] and r["saved"] == [], "forget")
 finally:
     b.terminate(); b.wait(5)
-print("2) bridge: find, connect (saved, sound follows), Disconnect stays off, reconnects by itself after a restart, errors, forget")
+print("2) bridge: find, connect two at once, the driver's pick, Disconnect stays off, reconnects by itself after a restart (1.2.52's saved one too), errors, forget")
 
 html = (ROOT / "apps/theme/index.html").read_text(); js = (ROOT / "apps/theme/theme.js").read_text()
 assert 'data-page="sound"' in html and 'id="btFind"' in html and 'id="btSpeakerAuto"' in html and "'btSpeakerAuto'" in js and "/api/bt-speaker" in js

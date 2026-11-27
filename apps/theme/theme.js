@@ -87,11 +87,12 @@ function wireSkins() {
 }
 const onOff = (v) => v ? t('common.on') : t('common.off');
 function switches() {
-  for (const k of ['startOnMap', 'voice', 'nightAuto', 'syncHudiyColors', 'routeChoices', 'btSpeakerAuto']) {
+  for (const k of ['startOnMap', 'voice', 'nightAuto', 'syncHudiyColors', 'routeChoices', 'btSpeakerAuto', 'btCarToo', 'btLowDelay']) {
     const b = $(k); b.textContent = onOff(S[k]); b.classList.toggle('on', !!S[k]);
     b.onclick = async () => {
       S = await saveSettings({ [k]: !S[k] }); logEvent('setting', { k, v: S[k] }); switches();
       if (k === 'startOnMap') toast(t(S[k] ? 'set.start_map_on' : 'set.start_map_off'), 4000);
+      if (k === 'btLowDelay') toast(t('set.bt_low_delay_restart'), 5000);
     };
   }
   // choices (not on / off): a drop-down menu with all of them
@@ -111,6 +112,7 @@ const BT_STEPS = { starting: 'set.bt_connecting', pairing: 'set.bt_pairing', con
                    reconnecting: 'set.bt_connecting', disconnecting: 'set.bt_disconnecting', forgetting: 'set.bt_disconnecting' };
 const BT_ERR = { pair: 'set.bt_err_pair', answer: 'set.bt_err_answer', gone: 'set.bt_err_gone', bt_off: 'set.bt_err_bt_off',
                  permission: 'set.bt_err_permission', sound: 'set.bt_err_sound' };
+let btDevices = [];
 async function sound() {
   const r = await api('/api/bt-speaker').catch(() => null); if (!r) return;
   const busy = r.busy, info = $('btInfo');
@@ -118,17 +120,35 @@ async function sound() {
   $('btFind').textContent = busy === 'finding' ? t('set.bt_finding') : t('set.bt_find');
   if (!r.available) info.textContent = t('set.bt_no_bt');
   else if (busy && busy !== 'finding') info.textContent = t(BT_STEPS[busy] || 'set.bt_connecting', { name: r.name || '' });
-  else if (r.error) info.textContent = t('set.bt_failed', { name: r.name || t('set.bt_speaker'), error: t(BT_ERR[r.error] || 'set.bt_err_other') });
-  else if (r.playing) info.textContent = t('set.bt_playing', { name: r.playing });
-  else if (r.saved) info.textContent = t('set.bt_saved', { name: r.saved.name });
+  else if (r.error) info.textContent = t('set.bt_failed', { name: r.name || '?', error: t(BT_ERR[r.error] || 'set.bt_err_other') });
+  else if ((r.playing || []).length) info.textContent = t('set.bt_playing', { name: r.playing.join(', ') });
+  else if ((r.saved || []).length) info.textContent = t('set.bt_saved', { name: r.saved.map(d => d.name).join(', ') });
   else info.textContent = t('set.bt_not_connected');
   const list = $('btList');
   list.innerHTML = (r.devices || []).map(d => `<div class="opt"><div><b>${esc(d.name)}</b><div class="sub">${esc(
-      d.connected ? t('set.bt_state_on') : d.paired ? t('set.bt_state_paired') : t('set.bt_state_new'))}</div></div>
+      d.connected ? t(r.driver === d.address ? 'set.bt_state_driver' : 'set.bt_state_on') : d.paired ? t('set.bt_state_paired') : t('set.bt_state_new'))}</div></div>
     <div class="row">${d.paired ? `<button class="ghost" data-bt="forget" data-a="${esc(d.address)}">${esc(t('set.bt_forget'))}</button>` : ''}
     <button class="${d.connected ? 'ghost' : 'primary'}" data-bt="${d.connected ? 'disconnect' : 'connect'}" data-a="${esc(d.address)}">${esc(t(d.connected ? 'set.bt_disconnect' : 'set.bt_connect'))}</button></div></div>`).join('')
     || (busy === 'finding' ? '' : r.searched ? `<p class="muted small">${esc(t('set.bt_none_found'))}</p>` : '');
   list.querySelectorAll('[data-bt]').forEach(b => { b.disabled = !!busy; b.onclick = () => btDo(b.dataset.bt, b.dataset.a); });
+  // directions: the car's speakers or one of the saved headphones
+  btDevices = r.saved || [];
+  const items = [{ value: 'car', label: t('set.bt_driver_car') }, ...btDevices.map(d => ({ value: d.address, label: d.name }))];
+  const cur = items.some(i => i.value === r.driver) ? r.driver : 'car', b = $('btDriver');
+  b.textContent = items.find(i => i.value === cur).label; b.classList.add('on', 'dd');
+  b.onclick = () => dropdown(b, items, cur, async (v) => { S = await saveSettings({ btDriver: v }); logEvent('setting', { k: 'btDriver', v: v === 'car' ? 'car' : 'bt' }); sound(); });
+  const carForced = cur === 'car', c = $('btCarToo');
+  c.disabled = carForced; c.textContent = onOff(carForced || S.btCarToo); c.classList.toggle('on', carForced || !!S.btCarToo);
+  mics();
+}
+async function mics() {
+  const r = await api('/api/audio/mics').catch(() => null); if (!r) return;
+  const items = [{ value: 'auto', label: t('set.mic_auto') }, ...(r.mics || []).map(m => ({ value: m.name, label: m.desc }))];
+  const cur = items.some(i => i.value === r.setting) ? r.setting : 'auto', b = $('micBtn');
+  b.textContent = items.find(i => i.value === cur).label; b.classList.add('on', 'dd');
+  b.onclick = () => dropdown(b, items, cur, async (v) => { S = await saveSettings({ mic: v }); logEvent('setting', { k: 'mic', v: v === 'auto' ? 'auto' : 'picked' }); setTimeout(mics, 800); });
+  const now = (r.mics || []).find(m => m.name === r.current);
+  $('micInfo').textContent = now ? t('set.mic_using', { name: now.desc }) : (r.mics || []).length ? '' : t('set.mic_none');
 }
 async function btDo(op, address) {
   const r = await api('/api/bt-speaker', { json: { op, address } }).catch(() => null);

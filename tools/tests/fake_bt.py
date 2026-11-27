@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Stand-in for busctl / bluetoothctl / pw-dump / wpctl in tests (tools/tests/test_bt_speaker.py): one
 program, called by those names (symlinks), sharing a state file ($FAKE_BT_STATE). Every call is logged."""
-import json, os, sys
+import fcntl, json, os, sys
 from pathlib import Path
 
 ST = Path(os.environ["FAKE_BT_STATE"])
+_lock = open(str(ST) + ".lock", "w"); fcntl.flock(_lock, fcntl.LOCK_EX)      # (the bridge calls these from several threads)
 st = json.loads(ST.read_text())
 me = Path(sys.argv[0]).name; args = sys.argv[1:]
 st.setdefault("calls", []).append([me] + args)
 A2DP = "0000110b-0000-1000-8000-00805f9b34fb"
-def save(): ST.write_text(json.dumps(st))
+def save():
+    tmp = ST.with_suffix(".tmp"); tmp.write_text(json.dumps(st)); os.replace(tmp, ST)
 def path(mac): return "/org/bluez/hci0/dev_" + mac.replace(":", "_")
 def by_path(p): return next(d for d in st["devices"] if path(d["address"]) == p)
 
@@ -46,6 +48,8 @@ elif me == "pw-dump":
         props = {"media.class": "Audio/Sink", "node.name": s["name"], "priority.session": s.get("priority", 1000)}
         if s.get("bt"): props["api.bluez5.address"] = s["bt"]
         out.append({"id": s["id"], "type": "PipeWire:Interface:Node", "info": {"props": props}})
+    for s in st.get("sources", []):
+        out.append({"id": s["id"], "type": "PipeWire:Interface:Node", "info": {"props": {"media.class": "Audio/Source", "node.name": s["name"], "node.description": s.get("desc", s["name"])}}})
     print(json.dumps(out))
 elif me == "wpctl":
     if args[:1] == ["set-default"]: st["default"] = int(args[1])

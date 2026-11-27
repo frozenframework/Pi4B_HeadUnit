@@ -83,6 +83,24 @@ for f in sorted(pathlib.Path(sys.argv[1]).glob("*.json")):
     print(f"{d.get('phone')}: {d.get('count')} contacts with an address, {adr} addresses, {onmap} on the map, updated {time.ctime(d.get('updated', 0))}")
 PY
   sec "audio"; asuser wpctl status 2>&1 | head -60
+  echo "-- where sound goes (Settings > Sound): $(head -c 300 "$H/.config/headunit/audio-route.json" 2>/dev/null)"
+  asuser pw-dump > /tmp/hu-pw.json 2>/dev/null
+  python3 - /tmp/hu-pw.json <<'PY' 2>&1 | head -30
+import json, sys
+objs = json.load(open(sys.argv[1])); nodes = {}
+for o in objs:
+    if o.get("type") == "PipeWire:Interface:Node":
+        nodes[o["id"]] = (o.get("info") or {}).get("props") or {}
+links = [((o.get("info") or {}).get("output-node-id"), (o.get("info") or {}).get("input-node-id")) for o in objs if o.get("type") == "PipeWire:Interface:Link"]
+for i, p in nodes.items():
+    name = str(p.get("node.name", ""))
+    if p.get("media.class") == "Stream/Output/Audio":
+        to = sorted({nodes.get(b, {}).get("node.name", "?") for a, b in links if a == i})
+        print("stream %r %r role=%r -> %s" % (p.get("application.name", ""), p.get("media.name", ""), p.get("media.role", ""), to))
+    elif name.startswith(("bluez_", "hu_all")):
+        print("%s... %s codec=%s profile=%s" % (name[:13], p.get("media.class"), p.get("api.bluez5.codec", ""), p.get("api.bluez5.profile", "")))
+PY
+  echo "-- Bluetooth audio settings (WirePlumber):"; grep -rhE "bluez5\.(codecs|roles|hfphsp-backend|enable)" "$H/.config/wireplumber" /etc/wireplumber /usr/share/wireplumber 2>/dev/null | sed 's/^ *//' | sort -u | head -12
   sec "GPS (receivers and satellites; no positions)"
   echo "services: gpsd.socket $(systemctl is-active gpsd.socket 2>&1), gpsd $(systemctl is-active gpsd 2>&1)"
   systemctl list-units --all --no-legend --no-pager 'gpsdctl@*' 2>&1 | head -5
