@@ -108,13 +108,18 @@ function switches() {
 }
 
 // ---- Sound: a Bluetooth speaker for everything the head unit plays (bin/hu_btspeaker.py)
-const BT_STEPS = { starting: 'set.bt_connecting', pairing: 'set.bt_pairing', connecting: 'set.bt_connecting', sound: 'set.bt_connecting',
+const BT_STEPS = { starting: 'set.bt_connecting', looking: 'set.bt_looking', pairing: 'set.bt_pairing', connecting: 'set.bt_connecting', sound: 'set.bt_connecting',
                    reconnecting: 'set.bt_connecting', disconnecting: 'set.bt_disconnecting', forgetting: 'set.bt_disconnecting' };
 const BT_ERR = { pair: 'set.bt_err_pair', answer: 'set.bt_err_answer', gone: 'set.bt_err_gone', bt_off: 'set.bt_err_bt_off',
                  permission: 'set.bt_err_permission', sound: 'set.bt_err_sound' };
-let btDevices = [];
+let btDevices = [], btAll = false;
+const btRow = (d, r, busy) => `<div class="opt"><div><b>${esc(d.name)}</b><div class="sub">${esc(
+    d.connected ? t(r.driver === d.address ? 'set.bt_state_driver' : 'set.bt_state_on') : d.saved ? t('set.bt_state_off')
+    : d.paired ? t('set.bt_state_paired') : t(d.audio === false ? 'set.bt_state_other' : 'set.bt_state_new'))}</div></div>
+  <div class="row">${d.paired || d.saved ? `<button class="ghost" data-bt="forget" data-a="${esc(d.address)}">${esc(t('set.bt_forget'))}</button>` : ''}
+  <button class="${d.connected ? 'ghost' : 'primary'}" data-bt="${d.connected ? 'disconnect' : 'connect'}" data-a="${esc(d.address)}">${esc(t(d.connected ? 'set.bt_disconnect' : 'set.bt_connect'))}</button></div></div>`;
 async function sound() {
-  const r = await api('/api/bt-speaker').catch(() => null); if (!r) return;
+  const r = await api('/api/bt-speaker' + (btAll ? '?all=1' : '')).catch(() => null); if (!r) return;
   const busy = r.busy, info = $('btInfo');
   $('btFind').disabled = !!busy || r.available === false;
   $('btFind').textContent = busy === 'finding' ? t('set.bt_finding') : t('set.bt_find');
@@ -125,13 +130,16 @@ async function sound() {
   else if ((r.playing || []).length) info.textContent = t('set.bt_playing', { name: r.playing.join(', ') });
   else if ((r.saved || []).length) info.textContent = t('set.bt_saved', { name: r.saved.map(d => d.name).join(', ') });
   else info.textContent = t('set.bt_not_connected');
-  const list = $('btList');
-  list.innerHTML = (r.devices || []).map(d => `<div class="opt"><div><b>${esc(d.name)}</b><div class="sub">${esc(
-      d.connected ? t(r.driver === d.address ? 'set.bt_state_driver' : 'set.bt_state_on') : d.paired ? t('set.bt_state_paired') : t('set.bt_state_new'))}</div></div>
-    <div class="row">${d.paired ? `<button class="ghost" data-bt="forget" data-a="${esc(d.address)}">${esc(t('set.bt_forget'))}</button>` : ''}
-    <button class="${d.connected ? 'ghost' : 'primary'}" data-bt="${d.connected ? 'disconnect' : 'connect'}" data-a="${esc(d.address)}">${esc(t(d.connected ? 'set.bt_disconnect' : 'set.bt_connect'))}</button></div></div>`).join('')
+  // your devices (connected once): one tap to connect again; then what a scan found nearby
+  const yours = (r.yours || []).map(d => ({ ...d, saved: true }));
+  $('btYours').innerHTML = yours.map(d => btRow(d, r, busy)).join('') || `<p class="muted small">${esc(t('set.bt_yours_none'))}</p>`;
+  const nearby = (r.devices || []).filter(d => !d.saved);
+  $('btNearbyHead').classList.toggle('hidden', !nearby.length && !r.searched);
+  $('btList').innerHTML = nearby.map(d => btRow(d, r, busy)).join('')
     || (busy === 'finding' ? '' : r.searched ? `<p class="muted small">${esc(t('set.bt_none_found'))}</p>` : '');
-  list.querySelectorAll('[data-bt]').forEach(b => { b.disabled = !!busy; b.onclick = () => btDo(b.dataset.bt, b.dataset.a); });
+  $('btAll').classList.toggle('hidden', !r.searched || busy === 'finding');
+  $('btAll').textContent = t(btAll ? 'set.bt_show_audio' : 'set.bt_show_all');
+  document.querySelectorAll('#btYours [data-bt], #btList [data-bt]').forEach(b => { b.disabled = !!busy; b.onclick = () => btDo(b.dataset.bt, b.dataset.a); });
   // directions: the car's speakers or one of the saved headphones
   btDevices = r.saved || [];
   const items = [{ value: 'car', label: t('set.bt_driver_car') }, ...btDevices.map(d => ({ value: d.address, label: d.name }))];
@@ -156,7 +164,10 @@ async function btDo(op, address) {
   if (r && !r.ok && r.error === 'busy') toast(t('set.bt_busy'));
   logEvent('bt_speaker', { op }); setTimeout(sound, 300);
 }
-function wireSound() { $('btFind').onclick = () => btDo('find'); }
+function wireSound() {
+  $('btFind').onclick = () => btDo('find');
+  $('btAll').onclick = () => { btAll = !btAll; sound(); };
+}
 
 // ---- Display: brightness / auto-dim (hu-dimmer applies it within a quarter second)
 let dimTimer = null;

@@ -207,3 +207,14 @@ body[data-app="nav"] { position: fixed; inset: 0 0 0 var(--rail); height: auto; 
 .hu-optlabel.sel { color: var(--bg); background: var(--accent); border-color: var(--accent); z-index: 2; }
 body.choosing #guide, body.choosing #destSheet { display: none !important; }
 body.choosing #speedo { left: 392px; }
+
+/* Bluetooth audio quick menu (rail): next to the rail, above any app */
+#btQuick { position: fixed; left: calc(var(--rail) + 8px); top: 8px; bottom: 8px; right: auto; width: min(620px, calc(100vw - var(--rail) - 16px)); z-index: 60; }
+#btQuickList { overflow-y: auto; flex: 1; }
+.btq { display: flex; align-items: center; gap: 12px; padding: 10px 4px; border-bottom: 1px solid color-mix(in srgb, var(--text) 12%, transparent); }
+.btq .btn { flex: 1; min-width: 0; }
+.btq b { display: block; font-size: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.btq .sub { font-size: 15px; opacity: .75; }
+.btq button { min-width: 120px; height: 58px; font-size: 18px; }
+.btq button.dir.on { border-color: var(--accent); color: var(--accent); }
+#btRail.on { border-color: var(--accent); color: var(--accent); }

@@ -44,7 +44,7 @@ def via_busctl(busctl="busctl", run=subprocess.run):
     return json.loads(r.stdout)["data"][0]
 
 INFO = {"Name": "Name", "Alias": "Alias", "Icon": "Icon", "Paired": "Paired", "Connected": "Connected", "Trusted": "Trusted",
-        "Class": "Class", "RSSI": "RSSI"}
+        "Class": "Class", "RSSI": "RSSI", "Appearance": "Appearance"}
 def via_bluetoothctl(bluetoothctl="bluetoothctl", run=subprocess.run):
     def out(*a): return run([bluetoothctl, *a], capture_output=True, text=True, timeout=15).stdout
     objs = {}
@@ -59,7 +59,13 @@ def via_bluetoothctl(bluetoothctl="bluetoothctl", run=subprocess.run):
             k, _, v = line.strip().partition(": ")
             if k in INFO:
                 v = v.strip()
-                val = v == "yes" if v in ("yes", "no") else int(v, 16) if k == "Class" else int(v.split()[0]) if k == "RSSI" and v.split() and v.split()[0].lstrip("-").isdigit() else v
+                if v in ("yes", "no"): val = v == "yes"
+                elif k in ("Class", "Appearance"):
+                    m = re.match(r"0x[0-9a-fA-F]+", v); val = int(m.group(0), 16) if m else None
+                elif k == "RSSI":                                      # "-60" or "0xffffffc4 (-60)"
+                    m = re.search(r"\((-?\d+)\)", v) or re.fullmatch(r"(-?\d+)", v); val = int(m.group(1)) if m else None
+                else: val = v
+                if val is None: continue
                 props[INFO[k]] = {"data": val}
             elif k == "UUID":
                 u = re.search(r"\(([0-9a-f-]{36})\)", v)

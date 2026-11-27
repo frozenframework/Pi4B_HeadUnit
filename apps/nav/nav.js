@@ -1128,6 +1128,7 @@ function closeSheets() { document.querySelectorAll('.sheet, #chooser').forEach(s
 // keeps running underneath. Music and radio stay loaded once opened (playback runs on the head unit
 // either way); Settings starts fresh each time and its Back to map button closes it.
 const APPS = { music: '../music/index.html', radio: '../radio/index.html', settings: '../theme/index.html?embedded=1' };
+const BT_ICON = '<svg class="icon" viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4.5" height="7" rx="1.5"/><rect x="16.5" y="14" width="4.5" height="7" rx="1.5"/></svg>';   // headphones
 const RAIL_ICONS = {
   map: '<svg class="icon" viewBox="0 0 24 24"><path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>',
   music: '<svg class="icon" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>',
@@ -1136,14 +1137,14 @@ const RAIL_ICONS = {
 };
 let currentApp = 'map', settingsLang = null;
 function railOn(id) { document.querySelectorAll('[data-app-btn]').forEach(b => b.classList.toggle('on', b.dataset.appBtn === id)); }
-function openApp(id) {
+function openApp(id, query = '') {
   if (id === 'map') { showMap(); return; }
   closeSheets();
   const layer = $('appLayer');
   let f = layer.querySelector(`iframe[data-app="${id}"]`);
   if (id === 'settings' && f) { f.remove(); f = null; }               // Settings: fresh every time
   if (!f) {
-    f = document.createElement('iframe'); f.dataset.app = id; f.title = id; f.src = APPS[id];
+    f = document.createElement('iframe'); f.dataset.app = id; f.title = id; f.src = APPS[id] + query;
     layer.appendChild(f);
   }
   if (id === 'settings') settingsLang = state.settings?.language;
@@ -1171,8 +1172,47 @@ function setupRail() {
     b.querySelector('.ico').innerHTML = RAIL_ICONS[b.dataset.appBtn];
     b.onclick = () => openApp(b.dataset.appBtn);
   });
+  $('btRail').querySelector('.ico').innerHTML = BT_ICON; $('btRail').onclick = openBtQuick;
+  $('btQuickMore').onclick = () => openApp('settings', '&page=sound');
 }
 const openSettings = () => openApp('settings');
+
+// Bluetooth audio from the rail (over the map or any app): the headphones / speakers connected before,
+// each one tap to connect or disconnect, and who hears the directions. New ones: Settings > Sound.
+let btQuickTimer = null;
+function openBtQuick() {
+  const p = $('btQuick');
+  if (!p.classList.contains('hidden')) { closeSheets(); return; }
+  closeSheets(); p.classList.remove('hidden'); $('btRail').classList.add('on'); btQuickPaint();
+  clearInterval(btQuickTimer);
+  btQuickTimer = setInterval(() => { if (p.classList.contains('hidden')) { clearInterval(btQuickTimer); $('btRail').classList.remove('on'); } else btQuickPaint(); }, 1500);
+}
+async function btQuickPaint() {
+  const r = await api('/api/bt-speaker').catch(() => null); if (!r) return;
+  const busy = r.busy, steps = { looking: 'set.bt_looking', pairing: 'set.bt_pairing', disconnecting: 'set.bt_disconnecting', forgetting: 'set.bt_disconnecting' };
+  $('btQuickInfo').textContent = r.available === false ? t('set.bt_no_bt')
+    : busy && busy !== 'finding' ? t(steps[busy] || 'set.bt_connecting', { name: r.name || '' })
+    : r.error ? t('set.bt_failed', { name: r.name || '?', error: t({ pair: 'set.bt_err_pair', answer: 'set.bt_err_answer', gone: 'set.bt_err_gone', bt_off: 'set.bt_err_bt_off', permission: 'set.bt_err_permission', sound: 'set.bt_err_sound' }[r.error] || 'set.bt_err_other') })
+    : (r.playing || []).length ? t('set.bt_playing', { name: r.playing.join(', ') }) : t('set.bt_not_connected');
+  const dirBtn = (v, on) => `<button class="ghost dir${on ? ' on' : ''}" data-dir="${esc(v)}">${esc(t('nav.bt_directions'))}</button>`;
+  const rows = [`<div class="btq"><div class="btn"><b>${esc(t('set.bt_driver_car'))}</b><div class="sub">${esc(t('nav.bt_car_sub'))}</div></div>${dirBtn('car', r.driver === 'car' || !r.driver)}</div>`];
+  for (const d of r.yours || []) {
+    rows.push(`<div class="btq"><div class="btn"><b>${esc(d.name)}</b><div class="sub">${esc(t(d.connected ? (r.driver === d.address ? 'set.bt_state_driver' : 'set.bt_state_on') : 'set.bt_state_off'))}</div></div>
+      ${dirBtn(d.address, r.driver === d.address)}
+      <button class="${d.connected ? 'ghost' : 'primary'}" data-bt="${d.connected ? 'disconnect' : 'connect'}" data-a="${esc(d.address)}">${esc(t(d.connected ? 'set.bt_disconnect' : 'set.bt_connect'))}</button></div>`);
+  }
+  if (!(r.yours || []).length) rows.push(`<p class="muted">${esc(t('set.bt_yours_none'))}</p>`);
+  const list = $('btQuickList'); list.innerHTML = rows.join('');
+  list.querySelectorAll('[data-bt]').forEach(b => { b.disabled = !!busy; b.onclick = async () => {
+    const x = await api('/api/bt-speaker', { json: { op: b.dataset.bt, address: b.dataset.a } }).catch(() => null);
+    if (x && !x.ok && x.error === 'busy') toast(t('set.bt_busy'));
+    logEvent('bt_quick', { op: b.dataset.bt }); setTimeout(btQuickPaint, 300);
+  }; });
+  list.querySelectorAll('[data-dir]').forEach(b => b.onclick = async () => {
+    state.settings = await saveSettings({ btDriver: b.dataset.dir }).catch(() => state.settings);
+    logEvent('bt_quick', { op: 'directions', to: b.dataset.dir === 'car' ? 'car' : 'bt' }); btQuickPaint();
+  });
+}
 const PALETTE_ICON = '<svg class="icon" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-1.2-1-1.5-1-2.6 0-.9.7-1.5 1.7-1.5H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="14.5" cy="7" r="1.2"/></svg>';   // map skin (the gear is Settings)
 window.addEventListener('message', (e) => { if (e.origin === location.origin && e.data?.type === 'hu-close-settings') showMap(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && currentApp !== 'map') showMap(); });

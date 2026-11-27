@@ -1253,7 +1253,7 @@ def bt_job(op, address=None):
     _bt.update(error=None, at=time.time())
     try:
         if op == "find":
-            _bt["busy"] = "finding"; _bt["found"] = [d["address"] for d in speakers.find(float(C("BT_SCAN_S", "12")))]; _bt["searched"] = True
+            _bt["busy"] = "finding"; _bt["found"] = [d["address"] for d in speakers.find(float(C("BT_SCAN_S", "15")))]; _bt["searched"] = True
             usage("bt_speaker_find", n=len(_bt["found"]))
         elif op == "connect":
             d = next((x for x in speakers.devices() if x["address"] == address), {"name": address})
@@ -1287,18 +1287,22 @@ async def bt_speaker_api(request):
     s = settings()
     try:
         path, powered = await loop.run_in_executor(None, speakers.adapter)
-        devs = await loop.run_in_executor(None, speakers.speakers) if path else []
+        everything = request.query.get("all") == "1"                 # (Settings: "Show every device found")
+        devs = await loop.run_in_executor(None, speakers.speakers, everything) if path else []
     except Exception as e:
         log.warning("bluetooth: %s", e)                     # (not "no Bluetooth": it didn't answer this time)
         return web.json_response({"available": None, "error": hu_btspeaker.friendly(e), "busy": _bt["busy"], "devices": [],
                                   "saved": bt_saved(s), "playing": [], "driver": s.get("btDriver") or "car", "route": _bt["route"]})
-    saved = bt_saved(s); found = set(_bt["found"]); mine = {d["address"] for d in saved}
-    shown = [{k: d[k] for k in ("address", "name", "paired", "connected")} | {"new": d["address"] in found and not d["paired"], "saved": d["address"] in mine}
-             for d in devs if d["paired"] or d["address"] in found]
+    saved = bt_saved(s); mine = {d["address"] for d in saved}
+    shown = [{k: d[k] for k in ("address", "name", "paired", "connected", "audio")} | {"new": not d["paired"], "saved": d["address"] in mine}
+             for d in devs]
+    by = {d["address"]: d for d in shown}
+    yours = [{"address": d["address"], "name": by.get(d["address"], {}).get("name") or d["name"],
+              "connected": bool(by.get(d["address"], {}).get("connected")), "paired": bool(by.get(d["address"], {}).get("paired"))} for d in saved]
     return web.json_response({"available": bool(path), "powered": powered, "busy": _bt["busy"], "name": _bt["name"],
                               "error": _bt["error"], "saved": saved, "auto": s.get("btSpeakerAuto", True),
                               "playing": [d["name"] for d in shown if d["connected"] and d["saved"]], "devices": shown,
-                              "searched": _bt["searched"], "driver": s.get("btDriver") or "car", "carToo": bool(s.get("btCarToo")),
+                              "searched": _bt["searched"], "yours": yours, "driver": s.get("btDriver") or "car", "carToo": bool(s.get("btCarToo")),
                               "lowDelay": s.get("btLowDelay", True), "route": _bt["route"]})
 
 async def mics_api(request):

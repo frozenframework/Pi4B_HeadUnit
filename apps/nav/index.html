@@ -18,6 +18,7 @@
   <button data-app-btn="map" class="on" data-log="app_map"><span class="ico"></span><span class="lbl" data-i18n="nav.app_map">Map</span></button>
   <button data-app-btn="music" data-log="app_music"><span class="ico"></span><span class="lbl" data-i18n="nav.app_music">Music</span></button>
   <button data-app-btn="radio" data-log="app_radio"><span class="ico"></span><span class="lbl" data-i18n="nav.app_radio">Radio</span></button>
+  <button id="btRail" data-log="bt_quick"><span class="ico"></span><span class="lbl" data-i18n="nav.app_bt">Bluetooth</span></button>
   <button data-app-btn="settings" data-log="app_settings"><span class="ico"></span><span class="lbl" data-i18n="nav.app_settings">Settings</span></button>
 </nav>
 <div id="map"></div>
@@ -125,6 +126,15 @@
   <div class="sheetHead row"><button class="ghost closeBtn" data-log="close_theme" aria-label="Close" data-i18n-aria="common.close"></button><h2 data-i18n="nav.skin">Map skin</h2>
     <button id="moreSettings" class="ghost" data-log="more_settings" data-i18n="nav.more_settings">More settings</button></div>
   <div id="themeCards"></div>
+</section>
+
+<!-- Bluetooth headphones / speakers from the rail: one tap to connect a saved one again, and who hears the directions -->
+<section id="btQuick" class="sheet panel hidden">
+  <div class="sheetHead row"><button class="ghost closeBtn" data-log="close_bt" aria-label="Close" data-i18n-aria="common.close"></button>
+    <h2 data-i18n="nav.bt_title">Bluetooth audio</h2>
+    <button id="btQuickMore" class="ghost" data-log="bt_quick_more" data-i18n="nav.bt_more">Find new devices</button></div>
+  <div id="btQuickInfo" class="muted"></div>
+  <div id="btQuickList" class="list"></div>
 </section>
 
 <!-- from the phone (CarPlay / Android Auto through Hudiy): its next turn, now playing, call -->

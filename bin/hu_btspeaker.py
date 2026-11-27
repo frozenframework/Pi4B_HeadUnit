@@ -33,9 +33,11 @@ def friendly(msg):
     return "other"
 
 def is_audio(d):
-    """Can it play sound: a speaker, headphones or a car kit (the Audio Sink profile, or how it calls itself)."""
+    """Can it play sound: a speaker, headphones or a car kit (the Audio Sink profile, or how it calls itself:
+    its icon / device class, or for Bluetooth LE its appearance: audio sink, wearable audio, earbuds)."""
     if A2DP_SINK in [u.lower() for u in d.get("UUIDs") or []]: return True
     if (d.get("Icon") or "") in AUDIO_ICONS: return True
+    if isinstance(d.get("Appearance"), int) and d["Appearance"] >> 6 in (0x21, 0x25): return True
     cls = d.get("Class") or 0
     return (cls >> 8) & 0x1F == 0x04 and (cls >> 2) & 0x3F not in (0x01, 0x02)   # audio/video, but not a phone headset-only
 
@@ -45,6 +47,8 @@ class Speakers:
         self.run, self.sleep = run, sleep
         self.jeepney = busctl == "busctl" if jeepney is None else jeepney     # (a stand-in busctl in tests: use it)
         self.busctl, self.bluetoothctl, self.wpctl, self.pw_dump = busctl, bluetoothctl, wpctl, pw_dump
+        self.popen = subprocess.Popen
+        self.seen = {}        # address -> {name, audio, at}: found by a scan (BlueZ forgets them soon after it ends)
 
     # -------------------------------------------------------------- BlueZ
     def _bus(self, *args, timeout=30):
@@ -76,14 +80,48 @@ class Speakers:
             if a: return path, bool((a.get("Powered") or {}).get("data"))
         return None, False
 
-    def speakers(self):
-        """Audio devices: the paired ones first, then the ones just found, strongest signal first."""
-        ds = [d for d in self.devices() if d["audio"] and (d["paired"] or d["rssi"] is not None)]
-        return sorted(ds, key=lambda d: (not d["connected"], not d["paired"], -(d["rssi"] or -999), d["name"].lower()))
+    def speakers(self, everything=False):
+        """The paired audio devices, then the ones a recent scan found (also after BlueZ has let go of
+        them), strongest signal first. everything=True: any named device the scan found."""
+        devs = self.devices(); now = time.time(); have = {d["address"] for d in devs}
+        ds = [d for d in devs if (d["audio"] and d["paired"]) or (d["address"] in self.seen and (everything or self.seen[d["address"]]["audio"]))]
+        for a, x in self.seen.items():                                    # found, then dropped by BlueZ: still listed for a while
+            if a not in have and now - x["at"] < 900 and (everything or x["audio"]):
+                ds.append({"address": a, "name": x["name"], "paired": False, "connected": False, "trusted": False,
+                           "audio": x["audio"], "rssi": None, "path": None})
+        for d in ds:
+            if d["address"] in self.seen and d["rssi"] is None: d["rssi"] = self.seen[d["address"]].get("rssi")
+        return sorted(ds, key=lambda d: (not d["connected"], not d["paired"], not d["audio"], -(d["rssi"] or -999), d["name"].lower()))
 
-    def find(self, seconds=12):
-        self.run([self.bluetoothctl, "--timeout", str(int(seconds)), "scan", "on"], capture_output=True, text=True, timeout=seconds + 15)
-        return self.speakers()
+    def _scan(self, seconds, until=None):
+        """Scan for `seconds` (bluetoothctl keeps it open), noting every device seen meanwhile: BlueZ only
+        shows a device's signal while scanning, and drops unpaired ones ~30 s after. until(devices) -> True
+        stops early."""
+        p = self.popen([self.bluetoothctl, "--timeout", str(int(seconds)), "scan", "on"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        end = time.monotonic() + seconds + 5
+        try:
+            while True:
+                done = p.poll() is not None or time.monotonic() > end
+                try: devs = self.devices()
+                except Exception: devs = []
+                for d in devs:
+                    named = d["name"] and d["name"].replace("-", ":").upper() != d["address"].upper()
+                    if not d["paired"] and (d["rssi"] is not None or d["address"] in self.seen) and (named or d["audio"]):
+                        old = self.seen.get(d["address"], {})
+                        self.seen[d["address"]] = {"name": d["name"] if named else old.get("name", d["name"]), "audio": d["audio"] or old.get("audio", False),
+                                                   "rssi": d["rssi"] if d["rssi"] is not None else old.get("rssi"), "at": time.time()}
+                if done or (until and until(devs)): return devs
+                self.sleep(1.5)
+        finally:
+            if p.poll() is None:
+                p.terminate()
+                try: p.wait(5)
+                except subprocess.TimeoutExpired: p.kill()
+
+    def find(self, seconds=12, everything=False):
+        self._scan(seconds)
+        return self.speakers(everything)
 
     def _dev(self, address):
         d = next((d for d in self.devices() if d["address"].upper() == address.upper()), None)
@@ -91,8 +129,13 @@ class Speakers:
         return d
 
     def connect(self, address, progress=lambda step: None):
-        """Pair (if needed), trust, connect the audio profile, make it the default output. -> its name."""
-        d = self._dev(address)
+        """Pair (if needed), trust, connect the audio profile, wait for its sound output. -> its name.
+        One found earlier that BlueZ has let go of meanwhile is looked for again first."""
+        try: d = self._dev(address)
+        except RuntimeError:
+            progress("looking")
+            self._scan(20, until=lambda devs: any(x["address"].upper() == address.upper() for x in devs))
+            d = self._dev(address)
         if not d["paired"]:
             progress("pairing")
             try: self._bus("--timeout=40", "call", "org.bluez", d["path"], "org.bluez.Device1", "Pair", timeout=50)
