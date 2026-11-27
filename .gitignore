@@ -32,3 +32,6 @@ __pycache__/
 # Built on the head unit (setup.d/90-hudiy.sh)
 lib/*.so
 lib/*.so.tmp
+
+# Makers' own CAD files that are not ours to publish (cad/parts/PARTS_NOTES.txt)
+cad/parts/vendor/

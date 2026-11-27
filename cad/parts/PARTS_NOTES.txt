@@ -1,0 +1,126 @@
+HEAD UNIT PARTS - STEP FILES: WHERE EACH ONE CAME FROM
+=======================================================
+Made 2026-11-26 for the 11 bought parts in docs/Pi_HeadUnit_Parts_List.xlsx (Miata sheet).
+
+What was done
+-------------
+1. Looked for a STEP file from each part's maker or seller: the maker's site and datasheet, the
+   Adafruit CAD library on GitHub (github.com/adafruit/Adafruit_CAD_Parts), the CarPiHAT GitHub repo,
+   and retailer pages (Adafruit, The Pi Hut, Core Electronics, PiShop, DFRobot, Anker, Walmart).
+2. Found ONE official model: the CarPiHAT (from its designer, TJD / gecko242).
+3. For the other ten, no STEP file is published. They are modelled in CadQuery
+   (cad/parts/make_parts.py) from the outside dimensions published online; anything not published
+   was estimated and is marked ASSUMED below.
+4. Each STEP is in cad/parts/step/. Rebuild after editing a number:
+       pip install cadquery && python cad/parts/make_parts.py
+
+How to use them
+---------------
+- Units: mm. Each part's base sits on Z = 0, centered on X/Y.
+- These are ENVELOPE models: right outside size, connectors roughly where they are. Use them for
+  clearances, placement and cable room. Do NOT use them for exact hole patterns. Measure the real
+  part with calipers before printing anything that has to fit tight.
+- Cables are short stubs that show where a lead leaves the part, not its full length.
+
+Part by part
+------------
+
+1. Carlinkit CPC200-CCPA wireless CarPlay / Android Auto adapter -> carlinkit_cpc200_ccpa.step
+   Source: OFFICIAL STEP not available. Modelled.
+   Published: "Product Size: 185*42*13mm", ABS+PC, 5 V 1 A (autokitcarplay.com CCPA page;
+              manuals.plus listing B09ZQF182F gives the same 185 x 42 x 13 mm and 0.04 kg).
+   Modelled:  the whole 185 x 42 x 13 mm envelope = dongle body + attached USB lead + USB-A plug.
+   ASSUMED:   the 185 mm includes the lead and plug. Split as 78 mm body / 85 mm lead / 22 mm plug
+              (CCPA_BODY_L in the script). Neither page says whether the lead is fixed or how long it is.
+              The LED is shown as a dimple on top.
+
+2. CarPiHAT (TJD car interface HAT for the Pi 4) -> vendor/CarPiHAT.step (OFFICIAL) + carpihat_envelope.step
+   Source: OFFICIAL STEP from the designer: https://github.com/gecko242/CarPiHat (file CarPiHAT.step,
+           KiCad export dated 2021-09-02). Bounding box 65.0 x 56.0 x 19.4 mm.
+   License: the designer's README says the HAT is "not open source", so the official file is copied to
+           cad/parts/vendor/ on your Mac only. That folder is git-ignored and is NOT pushed to the public
+           repo. Re-download it from the link above if needed.
+   carpihat_envelope.step is our own simplified stand-in (in git): 65 x 56 mm HAT, M2.5 holes on the
+           Pi's 58 x 49 mm grid, 2 x 20 header down to the Pi, 19.4 mm total (matched to the official
+           file). Its three Molex Nano-Fit connector blocks are placed approximately. Use the official
+           file for real positions.
+
+3. Behringer UCA202 USB audio interface -> behringer_uca202.step
+   Source: OFFICIAL STEP not available. Modelled.
+   Published: 22 x 88 x 60 mm (H x W x D), 0.12 kg (Behringer UCA222 datasheet, farnell.com/datasheets/576375.pdf).
+              The UCA202 is the same housing as the UCA222 (the 222 adds only software). Connectors:
+              RCA line in x2, RCA line out x2, optical (Toslink) out, 3.5 mm phones with level knob,
+              monitor switch, USB-A on a fixed lead.
+   ASSUMED:   connector positions (RCA and optical on the back, phones, knob and switch on the front,
+              USB lead out of the left side). RCA sockets 8.3 mm, sticking out 9 mm.
+
+4. BOSS Audio R1002 2-channel amplifier -> boss_r1002.step
+   Source: OFFICIAL STEP not available. Modelled.
+   Published: 2" x 5.25" x 9" (50.8 x 133.4 x 228.6 mm), 3 lb (Walmart listing for part R1002).
+              bossaudio.com, Parts Express and onlinecarstereo pages could not be read from here.
+   ASSUMED:   the usual BOSS Riot layout: power (B+ / REM / GND) and speaker terminals on one end,
+              RCA inputs and gain / bass knobs on the other, a finned top, four mounting tabs (shown
+              outside the published size, so the bounding box is larger: 245.6 x 161.4 mm). Check
+              whether your unit's tabs sit inside the 5.25" width.
+
+5. 12 V to 5 V 3 A step-down converter (screen + USB hub feed) -> buck_12v_5v_3a.step
+   Source: OFFICIAL STEP not available. The parts list says "Generic", so no single part to look up.
+   Modelled as the common potted "12V to 5V 3A 15W" car converter: 46 x 27 x 14 mm body, 2.5 mm
+   flange with two 3.5 mm screw slots (60 mm overall), four wire leads out of one end.
+   ASSUMED:   all of it. These modules come in many sizes. Measure yours and edit buck_12v_5v_3a().
+
+6. Mini USB microphone (Adafruit 3367) -> adafruit_3367_mini_usb_mic.step
+   Source: OFFICIAL STEP not available (not in Adafruit's CAD library). Modelled.
+   Published: 22.2 x 18.3 x 7.0 mm, 2.2 g (adafruit.com/product/3367; Core Electronics agrees).
+   ASSUMED:   the 22.2 mm length includes the standard 12 mm USB-A plug shell (12 x 4.5 mm), leaving a
+              10.2 mm body. Mic hole on top.
+
+7. Powered USB hub (Anker 4-port) -> anker_4port_hub.step
+   Source: OFFICIAL STEP not available. Modelled on the Anker Ultra Slim 4-Port (A7516, 0.75 ft lead).
+   Published: 103 x 30 x 10 (Anker's page writes "inches", clearly mm), 4 x USB-A
+              (anker.com/products/a7516).
+   ASSUMED:   - that this is your model. Anker's A7516 page says it has NO power input, but your parts
+                list says 5 V DC input, so your hub may be a different Anker model. Check the model
+                number on its label.
+              - a 5 V input opening on the end opposite the lead.
+              - ports along one long edge, 23 mm apart.
+
+8. Pi 4 aluminum heatsink case with fan ("Armor-style") -> pi4_armor_case_dual_fan.step
+   Source: OFFICIAL STEP not available. Modelled.
+   Published: 100 x 72 x 35 mm (PiShop.us "Armor Case with Dual Fan for Raspberry Pi 4").
+              Another armor case (DFRobot FIT0650) is 87 x 56 x 25 mm, 101 g, so sizes vary by brand.
+              Measure yours.
+   ASSUMED:   the Pi 4 sits centered. Port openings follow the Raspberry Pi 4 mechanical drawing
+              (USB / Ethernet end, USB-C / 2 x micro-HDMI / audio side, microSD end). Two 25 mm fans
+              and fins on top. Modelled solid (outside shape only).
+
+9. Adafruit Ultimate GPS GNSS with USB, 10 Hz (Adafruit 4279) -> adafruit_4279_ultimate_gps_usb.step
+   Source: OFFICIAL STEP not available (not in Adafruit's CAD library). Modelled.
+   Published: 40.8 x 25.3 x 10.8 mm, 9.9 g with coin cell. USB-C, u.FL for an external antenna,
+              15 x 15 x 4 mm patch antenna, CR1220 holder on the back, four mounting holes
+              (adafruit.com/product/4279).
+   ASSUMED:   1.6 mm PCB. Holes 2.5 mm, 2.54 mm in from each corner (hole size and spacing are not
+              published). Positions of the module, USB-C and u.FL. The CR1220 holder (15.5 mm round)
+              takes the 4.2 mm under the board.
+
+10. RTL-SDR Blog V4 (dongle only) -> rtl_sdr_blog_v4.step
+   Source: OFFICIAL STEP not available. Modelled.
+   Published: aluminum enclosure, 1 x SMA input, USB-A male (RTL-SDR V4 datasheet,
+              rtl-sdr.com/wp-content/uploads/2024/12/RTLSDR_V4_Datasheet_V_1_0.pdf), bias-tee LED hole
+              in the case (rtl-sdr.com V4 release post). NO dimensions are published.
+   ASSUMED:   the body size, 68 x 25.5 x 12 mm (RTLSDR_BODY in the script), estimated from photos and
+              the similar V3. SMA jack (8 mm hex, 6.35 mm thread) on one end, USB-A plug on the other.
+              89.5 mm overall. MEASURE THIS ONE before designing a holder around it.
+
+11. Motorola female to SMA male antenna adapter -> motorola_f_to_sma_m_adapter.step
+   Source: OFFICIAL STEP not available. The parts list says generic. Modelled.
+   ASSUMED:   all of it. A typical straight adapter: Motorola (car-radio) jack, 12 mm OD with an 8.3 mm
+              bore for the antenna plug's sleeve; an 11 mm hex grip; an SMA male coupling nut (5/16" =
+              7.94 mm hex) with a center pin. 33 mm long overall. Real adapters run about 25-40 mm.
+
+Summary
+-------
+  Official STEP: 1 (CarPiHAT, from its designer; kept out of the public repo)
+  Modelled from published dimensions: 7 (CCPA, UCA202, R1002, Adafruit 3367, Anker hub, armor case, GPS 4279)
+  Modelled mostly from estimates: 3 (generic buck converter, RTL-SDR V4 body, Motorola-SMA adapter)
+  (The CCPA lead/body split, the hub's power input and the R1002 terminal layout are also estimates.)
