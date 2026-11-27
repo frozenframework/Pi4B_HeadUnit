@@ -84,4 +84,9 @@ print("3) bridge: by itself after a slow start, from Settings, listed, downloada
 src = (ROOT / "image/make-image.py").read_text(); assert '"diag"' in src.split("SKIP_DIRS")[1].split("\n")[0]
 assert "diag/" in (ROOT / ".gitignore").read_text()
 print("4) a local diag/ folder stays out of images and git")
+sh = (ROOT / "bin/hu-diag.sh").read_text()
+bt = sh.split('sec "Bluetooth headphones & speakers')[1].split("sec ")[0]
+assert "/api/bt-speaker" in bt and "bluetoothctl info" in bt and "pw-hu-all.conf" in bt and "52-headunit-bt.conf" in bt and "bluetooth" in bt
+assert '<<\'PY\' 2>/dev/null | redact > "$W/data/settings.json"' in sh, "the settings copy has the Bluetooth addresses masked too"
+print("5) Bluetooth headphones & speakers: saved ones, the driver, what's playing, where the sound goes, errors (addresses masked)")
 print("diag: all tests passed")

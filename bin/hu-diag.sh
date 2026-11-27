@@ -73,6 +73,42 @@ report() {
   curl -s -o /dev/null -w "github.com: %{http_code}\n" -m 8 -I https://github.com/ 2>&1
   sec "Bluetooth"; bluetoothctl show 2>&1 | grep -E 'Name|Powered|Discoverable|Pairable'; bluetoothctl devices Paired 2>&1 || bluetoothctl paired-devices 2>&1
   for d in $(bluetoothctl devices Connected 2>/dev/null | awk '{print $2}'); do bluetoothctl info "$d" 2>&1 | grep -E 'Name|Connected|Trusted|UUID: (Phonebook|Handsfree|Audio Sink|A/V)'; done
+  sec "Bluetooth headphones & speakers (Settings > Sound)"
+  python3 - "$H/.config/headunit/settings.json" <<'PY' 2>&1
+import json, sys
+s = json.load(open(sys.argv[1]))
+saved = s.get("btSpeakers") or ([s["btSpeaker"]] if s.get("btSpeaker") else [])
+names = {d["address"]: d["name"] for d in saved}
+print("saved:", ", ".join("%s (%s)" % (d["name"], d["address"]) for d in saved) or "none")
+drv = s.get("btDriver") or "car"
+print("directions go to:", "the car's speakers" if drv == "car" else "%s (%s)" % (names.get(drv, "not saved"), drv))
+print("car speakers too: %s, low delay: %s, reconnect by itself: %s, microphone: %s"
+      % (s.get("btCarToo", False), s.get("btLowDelay", True), s.get("btSpeakerAuto", True), s.get("mic", "auto")))
+PY
+  port=$(conf BRIDGE_PORT); curl -s -m 8 "http://127.0.0.1:${port:-8765}/api/bt-speaker" > /tmp/hu-bt.json 2>/dev/null
+  python3 - /tmp/hu-bt.json <<'PY' 2>&1
+import json, sys
+try: r = json.load(open(sys.argv[1]))
+except Exception as e: print("bridge didn't answer:", e); sys.exit()
+print("Bluetooth: %s, powered: %s; busy: %s; last error: %s" % ("yes" if r.get("available") else "NO", r.get("powered"), r.get("busy"), r.get("error")))
+print("playing on:", ", ".join(r.get("playing") or []) or "nothing (car speakers only)")
+for d in r.get("devices") or []:
+    print("  %s %s: %s%s" % (d["name"], d["address"], "connected" if d["connected"] else "paired" if d["paired"] else "found", ", saved" if d.get("saved") else ""))
+rt = r.get("route") or {}
+if rt:
+    print("sound now: Bluetooth outputs %s; everyone's output %s; car output %s; directions -> %s; Bluetooth lag %s s (directions start that much early); microphone %s"
+          % (len(rt.get("bt") or []), "on" if rt.get("everyone") else "off", rt.get("car"), rt.get("driver") or "default", rt.get("lead", 0), rt.get("mic")))
+PY
+  for a in $(python3 -c "import json; s=json.load(open('$H/.config/headunit/settings.json')); print(' '.join(d['address'] for d in (s.get('btSpeakers') or [])))" 2>/dev/null); do
+    bluetoothctl info "$a" 2>&1 | grep -E 'Device|Name|Icon|Paired|Trusted|Connected|RSSI|Battery|UUID: (Audio Sink|Handsfree|Headset|Advanced Audio)' | sed 's/^\t*/  /'
+  done
+  echo "everyone's output (hu_all): $(pgrep -af 'pw-hu-all.conf' | head -1 | grep -q . && echo running || echo 'not running')"
+  grep -E 'node.name = "' "$H/.config/headunit/pw-hu-all.conf" 2>/dev/null | sed 's/^ */  rule: /'
+  echo "-- WirePlumber Bluetooth codecs: $(grep -h 'bluez5.codecs' "$H/.config/wireplumber/wireplumber.conf.d/52-headunit-bt.conf" 2>/dev/null | sed 's/^ *//' || echo 'default')"
+  echo "-- the bridge (Bluetooth / sound), this start:"
+  journalctl -b --no-pager -o short-monotonic _SYSTEMD_USER_UNIT=headunit-bridge.service 2>/dev/null | grep -iE 'bluetooth|audio:' | tail -15
+  echo "-- bluetoothd, this start:"
+  journalctl -b --no-pager -o short-monotonic -u bluetooth 2>/dev/null | grep -viE 'starting|started' | tail -12
   sec "phone contacts (counts only)"; asuser python3 /opt/headunit/bin/hu_contacts.py 2>&1 | tail -15
   python3 - "$H/.config/headunit/contacts" <<'PY' 2>&1
 import json, sys, pathlib, time
@@ -197,9 +233,9 @@ for f in /var/lib/headunit/update/status.json /var/lib/headunit/maps/update-stat
   [ -f "$f" ] && redact < "$f" > "$W/data/$(basename "$f")"
 done
 # settings without the car's last position; usage logs (last 7 days) with positions rounded away
-python3 - "$H/.config/headunit/settings.json" "$W/data/settings.json" <<'PY' 2>/dev/null
+python3 - "$H/.config/headunit/settings.json" <<'PY' 2>/dev/null | redact > "$W/data/settings.json"
 import json, sys
-s = json.load(open(sys.argv[1])); s.pop("lastPos", None); json.dump(s, open(sys.argv[2], "w"), indent=1)
+s = json.load(open(sys.argv[1])); s.pop("lastPos", None); print(json.dumps(s, indent=1))
 PY
 USAGE=$(grep -E '^USAGE_LOG_DIR=' /etc/headunit/headunit.conf | cut -d= -f2); USAGE=${USAGE:-$H/headunit-data/usage}
 find "$USAGE" -name '*.jsonl' -mtime -7 2>/dev/null | while read -r f; do redact < "$f" > "$W/data/usage-$(basename "$f")"; done
