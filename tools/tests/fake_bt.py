@@ -17,6 +17,9 @@ def by_path(p): return next(d for d in st["devices"] if path(d["address"]) == p)
 
 if me == "busctl":
     a = [x for x in args if not x.startswith("--")]
+    if a[:2] == ["call", "org.bluez"] and a[3:5] == ["org.freedesktop.DBus.ObjectManager", "GetManagedObjects"] and \
+       "--json=short" in args and any(d.get("mfr") and (st.get("scanned") or not d.get("hidden")) for d in st["devices"]):
+        save(); print("Failed to create new json object: Invalid argument", file=sys.stderr); sys.exit(1)   # (busctl and a{qv})
     if a[:2] == ["call", "org.bluez"] and a[3:5] == ["org.freedesktop.DBus.ObjectManager", "GetManagedObjects"]:
         objs = {"/org/bluez/hci0": {"org.bluez.Adapter1": {"Powered": {"type": "b", "data": True}}}}
         for d in st["devices"]:
@@ -41,7 +44,19 @@ if me == "busctl":
     elif a[:1] == ["set-property"]:
         by_path(a[2])["trusted"] = a[-1] == "true"
 elif me == "bluetoothctl":
-    st["scanned"] = True
+    if "scan" in args: st["scanned"] = True
+    elif args[:1] == ["show"]: print("Controller B8:27:EB:00:00:01 (public)\n\tName: miata-headunit\n\tPowered: yes")
+    elif args[:1] == ["devices"]:
+        for d in st["devices"]:
+            if not d.get("hidden") or st.get("scanned"): print(f"Device {d['address']} {d['name']}")
+    elif args[:1] == ["info"]:
+        d = next((x for x in st["devices"] if x["address"] == args[1]), None)
+        if d:
+            yn = lambda k: "yes" if d.get(k) else "no"
+            print(f"Device {d['address']} (public)\n\tName: {d['name']}\n\tAlias: {d['name']}\n\tIcon: {d.get('icon', '')}\n"
+                  f"\tPaired: {yn('paired')}\n\tTrusted: {yn('trusted')}\n\tConnected: {yn('connected')}")
+            for u in d.get("uuids", []): print(f"\tUUID: Audio Sink                ({u})")
+            if st.get("scanned") and d.get("rssi") is not None: print(f"\tRSSI: {d['rssi']}")
 elif me == "pw-dump":
     out = []
     for s in st.get("sinks", []):

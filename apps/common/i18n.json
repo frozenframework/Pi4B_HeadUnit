@@ -452,7 +452,8 @@
   "set.mic_auto": "Automatic",
   "set.mic_using": "In use: {name}",
   "set.mic_none": "No microphone found: plug in the USB microphone",
-  "set.bt_state_driver": "Connected: driver (gets the directions)"
+  "set.bt_state_driver": "Connected: driver (gets the directions)",
+  "set.bt_not_answering": "Bluetooth didn't answer just now ({error}). It tries again in a moment."
  },
  "es": {
   "common.back": "Atrás",
@@ -906,7 +907,8 @@
   "set.mic_auto": "Automático",
   "set.mic_using": "En uso: {name}",
   "set.mic_none": "No hay micrófono: conecta el micrófono USB",
-  "set.bt_state_driver": "Conectado: conductor (recibe las indicaciones)"
+  "set.bt_state_driver": "Conectado: conductor (recibe las indicaciones)",
+  "set.bt_not_answering": "Bluetooth no respondió ahora ({error}). Lo intentará de nuevo en un momento."
  },
  "zh": {
   "common.back": "返回",
@@ -1381,7 +1383,8 @@
   "set.mic_auto": "自动",
   "set.mic_using": "正在使用：{name}",
   "set.mic_none": "没有找到麦克风：请插上 USB 麦克风",
-  "set.bt_state_driver": "已连接：驾驶员（接收导航语音）"
+  "set.bt_state_driver": "已连接：驾驶员（接收导航语音）",
+  "set.bt_not_answering": "蓝牙刚才没有响应（{error}）。稍后会再试。"
  },
  "tl": {
   "common.back": "Bumalik",
@@ -1856,7 +1859,8 @@
   "set.mic_auto": "Awtomatiko",
   "set.mic_using": "Ginagamit: {name}",
   "set.mic_none": "Walang nakitang mikropono: isaksak ang USB microphone",
-  "set.bt_state_driver": "Nakakonekta: driver (natatanggap ang direksyon)"
+  "set.bt_state_driver": "Nakakonekta: driver (natatanggap ang direksyon)",
+  "set.bt_not_answering": "Hindi sumagot ang Bluetooth ngayon ({error}). Susubukan ulit maya-maya."
  },
  "vi": {
   "common.back": "Quay lại",
@@ -2310,7 +2314,8 @@
   "set.mic_auto": "Tự động",
   "set.mic_using": "Đang dùng: {name}",
   "set.mic_none": "Không tìm thấy micrô: hãy cắm micrô USB",
-  "set.bt_state_driver": "Đã kết nối: tài xế (nhận chỉ đường)"
+  "set.bt_state_driver": "Đã kết nối: tài xế (nhận chỉ đường)",
+  "set.bt_not_answering": "Bluetooth vừa không phản hồi ({error}). Sẽ thử lại sau giây lát."
  },
  "ar": {
   "common.back": "رجوع",
@@ -2764,7 +2769,8 @@
   "set.mic_auto": "تلقائي",
   "set.mic_using": "قيد الاستخدام: {name}",
   "set.mic_none": "لا يوجد ميكروفون: وصّل ميكروفون USB",
-  "set.bt_state_driver": "متصلة: السائق (تصله الإرشادات)"
+  "set.bt_state_driver": "متصلة: السائق (تصله الإرشادات)",
+  "set.bt_not_answering": "لم يستجب البلوتوث الآن ({error}). سيحاول مجدداً بعد قليل."
  },
  "fr": {
   "common.back": "Retour",
@@ -3218,7 +3224,8 @@
   "set.mic_auto": "Automatique",
   "set.mic_using": "Utilisé : {name}",
   "set.mic_none": "Aucun microphone : branchez le microphone USB",
-  "set.bt_state_driver": "Connecté : conducteur (reçoit le guidage)"
+  "set.bt_state_driver": "Connecté : conducteur (reçoit le guidage)",
+  "set.bt_not_answering": "Le Bluetooth n'a pas répondu à l'instant ({error}). Nouvel essai dans un moment."
  },
  "ko": {
   "common.back": "뒤로",
@@ -3672,7 +3679,8 @@
   "set.mic_auto": "자동",
   "set.mic_using": "사용 중: {name}",
   "set.mic_none": "마이크가 없습니다: USB 마이크를 꽂으세요",
-  "set.bt_state_driver": "연결됨: 운전자(길 안내 받음)"
+  "set.bt_state_driver": "연결됨: 운전자(길 안내 받음)",
+  "set.bt_not_answering": "블루투스가 방금 응답하지 않았습니다({error}). 잠시 후 다시 시도합니다."
  },
  "pt": {
   "common.back": "Voltar",
@@ -4126,7 +4134,8 @@
   "set.mic_auto": "Automático",
   "set.mic_using": "Em uso: {name}",
   "set.mic_none": "Nenhum microfone: conecte o microfone USB",
-  "set.bt_state_driver": "Conectado: motorista (recebe as orientações)"
+  "set.bt_state_driver": "Conectado: motorista (recebe as orientações)",
+  "set.bt_not_answering": "O Bluetooth não respondeu agora ({error}). Vai tentar de novo em instantes."
  },
  "hi": {
   "common.back": "वापस",
@@ -4580,6 +4589,7 @@
   "set.mic_auto": "अपने आप",
   "set.mic_using": "उपयोग में: {name}",
   "set.mic_none": "कोई माइक्रोफ़ोन नहीं मिला: USB माइक्रोफ़ोन लगाएँ",
-  "set.bt_state_driver": "जुड़ा है: ड्राइवर (दिशा-निर्देश मिलते हैं)"
+  "set.bt_state_driver": "जुड़ा है: ड्राइवर (दिशा-निर्देश मिलते हैं)",
+  "set.bt_not_answering": "ब्लूटूथ ने अभी जवाब नहीं दिया ({error})। थोड़ी देर में फिर कोशिश होगी।"
  }
 }

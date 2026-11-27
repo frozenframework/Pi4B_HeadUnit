@@ -116,9 +116,10 @@ let btDevices = [];
 async function sound() {
   const r = await api('/api/bt-speaker').catch(() => null); if (!r) return;
   const busy = r.busy, info = $('btInfo');
-  $('btFind').disabled = !!busy || !r.available;
+  $('btFind').disabled = !!busy || r.available === false;
   $('btFind').textContent = busy === 'finding' ? t('set.bt_finding') : t('set.bt_find');
-  if (!r.available) info.textContent = t('set.bt_no_bt');
+  if (r.available === false) info.textContent = t('set.bt_no_bt');
+  else if (r.available == null) info.textContent = t('set.bt_not_answering', { error: t(BT_ERR[r.error] || 'set.bt_err_other') });
   else if (busy && busy !== 'finding') info.textContent = t(BT_STEPS[busy] || 'set.bt_connecting', { name: r.name || '' });
   else if (r.error) info.textContent = t('set.bt_failed', { name: r.name || '?', error: t(BT_ERR[r.error] || 'set.bt_err_other') });
   else if ((r.playing || []).length) info.textContent = t('set.bt_playing', { name: r.playing.join(', ') });

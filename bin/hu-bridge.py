@@ -1289,7 +1289,9 @@ async def bt_speaker_api(request):
         path, powered = await loop.run_in_executor(None, speakers.adapter)
         devs = await loop.run_in_executor(None, speakers.speakers) if path else []
     except Exception as e:
-        return web.json_response({"available": False, "error": hu_btspeaker.friendly(e), "busy": _bt["busy"]})
+        log.warning("bluetooth: %s", e)                     # (not "no Bluetooth": it didn't answer this time)
+        return web.json_response({"available": None, "error": hu_btspeaker.friendly(e), "busy": _bt["busy"], "devices": [],
+                                  "saved": bt_saved(s), "playing": [], "driver": s.get("btDriver") or "car", "route": _bt["route"]})
     saved = bt_saved(s); found = set(_bt["found"]); mine = {d["address"] for d in saved}
     shown = [{k: d[k] for k in ("address", "name", "paired", "connected")} | {"new": d["address"] in found and not d["paired"], "saved": d["address"] in mine}
              for d in devs if d["paired"] or d["address"] in found]

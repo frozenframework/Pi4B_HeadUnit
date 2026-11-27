@@ -16,7 +16,8 @@ def fresh(**over):
     st = {"devices": [
         {"address": SPK, "name": "JBL Flip 6", "uuids": [B.A2DP_SINK], "icon": "audio-card", "rssi": -60, "hidden": True},
         {"address": PHONE, "name": "Phone", "paired": True, "connected": True, "icon": "phone", "uuids": ["0000111f-0000-1000-8000-00805f9b34fb"]},
-        {"address": OLD, "name": "Old speaker", "paired": True, "trusted": True, "icon": "audio-speakers"}],
+        {"address": OLD, "name": "Old speaker", "paired": True, "trusted": True, "icon": "audio-speakers"},
+        {"address": "77:66:55:44:33:21", "name": "Someone's earbuds case", "mfr": True, "rssi": -85, "hidden": True}],   # (breaks busctl after a scan)
         "sinks": [{"id": 50, "name": "alsa_output.usb-BEHRINGER_UCA202", "priority": 1009}, {"id": 51, "name": "alsa_output.hdmi", "priority": 600}],
         "default": 50, **over}
     (T / "st.json").write_text(json.dumps(st)); return st
@@ -42,6 +43,14 @@ try: sp.connect(OLD); raise AssertionError("should fail")
 except RuntimeError as e: assert B.friendly(e) == "answer", e
 assert B.friendly("org.bluez.Error.AuthenticationFailed") == "pair" and B.friendly("Access denied: AccessDenied") == "permission"
 assert B.is_audio({"Class": 0x240414}) and not B.is_audio({"Class": 0x5a020c})       # a speaker's class yes, a phone's no
+# a device nearby that advertises manufacturer data: busctl --json can't answer (the Miata, 1.2.54) -> still works
+st = fresh(); st["devices"].append({"address": "77:66:55:44:33:22", "name": "Someone's watch", "icon": "", "mfr": True, "rssi": -80, "hidden": True})
+(T / "st.json").write_text(json.dumps(st))
+sp2 = B.Speakers(sleep=lambda s: None, jeepney=False)
+assert [d["name"] for d in sp2.find(1)] == ["Old speaker", "JBL Flip 6"], "after the scan busctl fails: bluetoothctl's answer is used"
+assert sp2.adapter() == ("/org/bluez/hci0", True)
+assert any(c[:2] == ["busctl", "--json=short"] for c in state()["calls"]) and any(c[:2] == ["bluetoothctl", "info"] for c in state()["calls"])
+d = next(x for x in sp2.devices() if x["name"] == "JBL Flip 6"); assert d["audio"] and d["rssi"] == -60 and not d["paired"], d
 print("1) finds speakers (not phones), pairs + trusts + connects the audio profile and waits for its sound output; disconnect / forget")
 
 # 2) through the bridge: Settings' calls, the saved speaker, reconnecting by itself

@@ -12,10 +12,11 @@ speakers too or not, directions only for the driver) is bin/hu_audio_route.py.
   disconnect / forget   forget also unpairs
 The bridge keeps reconnecting the saved speaker while "Reconnect by itself" is on (bin/hu-bridge.py).
 
-BlueZ is reached with busctl on the system bus (the head-unit user is in the bluetooth group), the same
-way as the phone contacts (bin/hu_contacts.py).
+BlueZ is reached on the system bus (the head-unit user is in the bluetooth group): what it knows through
+bin/hu_bluez.py, the actions (Pair, Connect, ...) with busctl.
 """
 import json, re, subprocess, time
+import hu_bluez
 
 A2DP_SINK = "0000110b-0000-1000-8000-00805f9b34fb"
 AUDIO_ICONS = {"audio-card", "audio-headset", "audio-headphones", "audio-speakers"}
@@ -40,8 +41,9 @@ def is_audio(d):
 
 class Speakers:
     def __init__(self, run=subprocess.run, sleep=time.sleep, busctl="busctl", bluetoothctl="bluetoothctl",
-                 wpctl="wpctl", pw_dump="pw-dump"):
+                 wpctl="wpctl", pw_dump="pw-dump", jeepney=None):
         self.run, self.sleep = run, sleep
+        self.jeepney = busctl == "busctl" if jeepney is None else jeepney     # (a stand-in busctl in tests: use it)
         self.busctl, self.bluetoothctl, self.wpctl, self.pw_dump = busctl, bluetoothctl, wpctl, pw_dump
 
     # -------------------------------------------------------------- BlueZ
@@ -51,7 +53,9 @@ class Speakers:
         return json.loads(r.stdout)["data"] if r.stdout.strip() else None
 
     def _objects(self):
-        return self._bus("call", "org.bluez", "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")[0]
+        """Everything BlueZ knows (bin/hu_bluez.py: busctl alone fails once a device nearby advertises
+        manufacturer data, as most do after a scan)."""
+        return hu_bluez.managed_objects(self.busctl, self.run, self.bluetoothctl, jeepney=self.jeepney)
 
     def devices(self):
         """Every device BlueZ knows: address, name, paired, connected, audio, rssi (when just seen), path."""

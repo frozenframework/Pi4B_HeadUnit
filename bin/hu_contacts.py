@@ -24,6 +24,7 @@ How it works:
 """
 import json, os, quopri, re, shutil, sqlite3, subprocess, time, threading
 from pathlib import Path
+import hu_bluez
 
 PBAP_UUID = "0000112f-0000-1000-8000-00805f9b34fb"     # Phonebook Access server (the phone's side)
 REFRESH = 6 * 3600
@@ -137,15 +138,16 @@ def friendly(e):
 class Bus:
     """busctl --json=short calls: the system bus for BlueZ (which phones are connected), the session bus
     for obexd (the phonebook transfer)."""
-    def __init__(self, busctl="busctl"):
+    def __init__(self, busctl="busctl", jeepney=None):
         self.busctl = busctl
+        self.jeepney = busctl == "busctl" if jeepney is None else jeepney     # (a stand-in busctl in tests: use it)
     def _run(self, user, *args, timeout=60):
         cmd = [self.busctl] + (["--user"] if user else []) + ["--json=short"] + [str(a) for a in args]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         if r.returncode != 0: raise RuntimeError((r.stderr or r.stdout).strip() or f"busctl failed ({r.returncode})")
         return json.loads(r.stdout)["data"] if r.stdout.strip() else None
     def devices(self):
-        objs = self._run(False, "call", "org.bluez", "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")[0]
+        objs = hu_bluez.managed_objects(self.busctl, jeepney=self.jeepney)     # (busctl alone fails once a device has manufacturer data)
         out = []
         for path, ifaces in objs.items():
             d = ifaces.get("org.bluez.Device1")
