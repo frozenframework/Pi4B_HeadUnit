@@ -9,7 +9,8 @@ keep their settings only while powered (the Adafruit only longer with its coin c
     hu-gps-setup.py /dev/ttyUSB0
 
 Talks to the receiver through gpsd, which owns the port: gpsd says what the receiver is (DEVICE), and
-the command goes through gpsd's control socket. Which systems: GPS_SYSTEMS in headunit.conf
+the command goes through gpsd's control socket (or straight to the port when gpsd won't pass it on).
+If the receiver doesn't confirm, what it tracks (gpsd's sky report) decides whether it worked. Which systems: GPS_SYSTEMS in headunit.conf
 (default gps,glonass,galileo; GPS is always on).
 
   - Adafruit Ultimate GPS (MediaTek, PA1616D): $PMTK353; if the receiver can't do all of them at once,
@@ -29,6 +30,7 @@ HU_CONF = Path(os.environ.get("HU_CONF", "/etc/headunit/headunit.conf"))
 NAMES = {"gps": "GPS", "glonass": "GLONASS", "galileo": "Galileo"}
 IDENTIFY_S = float(os.environ.get("HU_GPS_IDENTIFY_S", "45"))
 ACK_S = float(os.environ.get("HU_GPS_ACK_S", "4"))
+SKY_S = float(os.environ.get("HU_GPS_SKY_S", "20"))          # watching what it tracks, when it didn't confirm
 
 def log(*a):
     print(*a, flush=True)
@@ -91,11 +93,43 @@ def control(dev, data):
     try:
         s.connect(CONTROL)
         s.sendall(b"&" + dev.encode() + b"=" + data.hex().encode() + b"\n")
-        return s.recv(64).startswith(b"OK")
+        reply = s.recv(64)
+        if not reply.startswith(b"OK"): log("gpsd control socket said:", reply.decode(errors="replace").strip() or "nothing")
+        return reply.startswith(b"OK")
     except OSError as e:
         log("gpsd control socket:", e); return False
     finally:
         s.close()
+
+def direct(dev, data):
+    """Write bytes straight to the receiver's port (root; gpsd keeps reading it). For a gpsd that won't
+    pass commands on (seen with the Adafruit on the Miata: 'ERROR' from the control socket)."""
+    try:
+        fd = os.open(dev, os.O_WRONLY | os.O_NOCTTY | os.O_NONBLOCK)
+        try: os.write(fd, data)
+        finally: os.close(fd)
+        return True
+    except OSError as e:
+        log("writing to", dev, e); return False
+
+def send(dev, data):
+    return control(dev, data) or direct(dev, data)
+
+GNSS_IDS = {0: "GPS", 1: "SBAS", 2: "Galileo", 3: "BeiDou", 5: "QZSS", 6: "GLONASS"}
+def systems_in_sky(g, seconds):
+    """The satellite systems the receiver is tracking (gpsd SKY reports), or None if it didn't say."""
+    seen = None
+    for line in g.lines(seconds):
+        if not line.startswith("{") or '"SKY"' not in line: continue
+        try: m = json.loads(line)
+        except ValueError: continue
+        if m.get("class") != "SKY": continue
+        sats = m.get("satellites") or []
+        names = {GNSS_IDS.get(x.get("gnssid")) for x in sats if "gnssid" in x} - {None, "SBAS", "QZSS"}
+        if names:
+            seen = (seen or set()) | names
+            if len(seen) >= 3: break
+    return seen
 
 def identify(g, dev):
     """(driver, subtype) once gpsd knows what the receiver is."""
@@ -126,7 +160,7 @@ def mtk(g, dev, want):
     tries = [want] + [w for w in (["gps", "glonass"], ["gps"]) if len(w) < len(want)]
     for combo in tries:
         body = "PMTK353,{},{},{},0,0".format(1, int("glonass" in combo), int("galileo" in combo))
-        if not control(dev, nmea(body)): return None, "gpsd didn't take the command"
+        if not send(dev, nmea(body)): return None, "couldn't send the command"
         for line in g.lines(ACK_S):
             if line.startswith("$PMTK001,353,"):
                 flag = line.split(",")[2].split("*")[0]
@@ -141,9 +175,9 @@ def ublox8(dev, want):
     blocks = [(0, 8, 16, 0x01010001), (1, 1, 3, 0x01010001), (2, 4, 8, on("galileo")), (3, 8, 16, 0x01010000),
               (4, 0, 8, 0x03010000), (5, 0, 3, 0x05050001), (6, 8, 14, on("glonass"))]
     payload = struct.pack("<BBBB", 0, 0, 0xFF, len(blocks)) + b"".join(struct.pack("<BBBBI", g, r, m, 0, f) for g, r, m, f in blocks)
-    if not control(dev, ubx(0x06, 0x3E, payload)): return None, "gpsd didn't take the command"
+    if not send(dev, ubx(0x06, 0x3E, payload)): return None, "couldn't send the command"
     time.sleep(0.3)
-    control(dev, ubx(0x06, 0x04, struct.pack("<HBB", 0x0000, 0x02, 0)))     # GNSS restart (hot) so it takes effect
+    send(dev, ubx(0x06, 0x04, struct.pack("<HBB", 0x0000, 0x02, 0)))        # GNSS restart (hot) so it takes effect
     return want, ""
 
 def main():
@@ -163,6 +197,16 @@ def main():
         elif k == "ublox8": got, note = ublox8(dev, want)
         elif k == "ublox7": got, note = ["gps"], "one system at a time"
         else: got, note = None, f"unknown receiver ({driver or 'not identified'}): left as it is"
+        # what the receiver actually tracks settles it: no answer to the command (or none sent) but
+        # GLONASS / Galileo satellites in its sky report means they're on
+        if k in ("mtk", "ublox8") and (got is None or note):
+            sky = systems_in_sky(g, SKY_S)
+            if sky:
+                res["seen"] = sorted(sky)
+                on = [s for s in want if NAMES[s] in sky]
+                if got is None or len(on) >= len(got):
+                    got, note = on, ("on (tracking " + ", ".join(sorted(sky)) + ")" if len(on) == len(want) else
+                                     "tracking " + ", ".join(sorted(sky)) + " (not all asked for: the receiver didn't confirm)")
     finally:
         g.close()
     res.update(ok=got is not None, systems=[NAMES[s] for s in got or []], note=note)

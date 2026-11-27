@@ -34,4 +34,7 @@ if [ "$new" != "$(cat "$rules" 2>/dev/null)" ]; then
 fi
 
 systemctl enable gpsd.socket gpsd.service >/dev/null 2>&1 || true
+# the clock from the GPS when there's no internet time (no working clock chip: the Miata's CarPiHAT)
+install -m 644 "$HU_ROOT/systemd/headunit-gps-time.service" /etc/systemd/system/
+systemctl enable headunit-gps-time.service >/dev/null 2>&1 || true
 say "gps: gpsd with USB auto-detect (u-blox, Adafruit / CP210x, PL2303 and any receiver named GPS); systems: $(conf_get GPS_SYSTEMS gps,glonass,galileo)"

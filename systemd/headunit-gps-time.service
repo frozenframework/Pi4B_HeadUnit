@@ -1,0 +1,13 @@
+[Unit]
+Description=Head unit: set the clock from the GPS when there's no internet time
+# (bin/hu-gps-time.py: waits for fixes, sets the clock once if it's off, then stops)
+After=gpsd.socket time-set.target
+Wants=gpsd.socket
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/headunit/bin/hu-gps-time.py
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

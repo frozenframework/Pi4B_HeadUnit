@@ -105,8 +105,8 @@ print("2) the bridge reports: no receiver (and one plugged in that gpsd isn't us
 # 3) bin/hu-gps-setup.py: each receiver set to GPS + GLONASS + Galileo, through a fake gpsd (JSON port +
 #    control socket) answering like the receiver would
 class FakeReceiver:
-    def __init__(self, device, answer):
-        self.device, self.answer, self.sent = device, answer, []
+    def __init__(self, device, answer, reply=b"OK\n", sky=None):
+        self.device, self.answer, self.sent, self.reply, self.sky = device, answer, [], reply, sky
         self.j = socket.socket(); self.j.bind(("127.0.0.1", 0)); self.j.listen(2); self.port = self.j.getsockname()[1]
         self.ctl = str(T / f"ctl{self.port}.sock"); self.c = socket.socket(socket.AF_UNIX); self.c.bind(self.ctl); self.c.listen(4)
         self.client = None
@@ -115,20 +115,23 @@ class FakeReceiver:
         self.client, _ = self.j.accept(); self.client.recv(200)
         self.client.sendall(b'{"class":"DEVICES","devices":[{"path":"/dev/ttyUSB0","driver":"NMEA0183"}]}\n')
         time.sleep(0.2); self.client.sendall((json.dumps(self.device) + "\n").encode())
+        if self.sky:
+            time.sleep(0.5); self.client.sendall((json.dumps({"class": "SKY", "satellites": self.sky}) + "\n").encode())
     def control_side(self):
         while True:
             c, _ = self.c.accept(); cmd = c.recv(4096).decode().strip()
             assert cmd.startswith("&/dev/ttyUSB0="), cmd
-            data = bytes.fromhex(cmd.split("=", 1)[1]); self.sent.append(data); c.sendall(b"OK\n"); c.close()
+            data = bytes.fromhex(cmd.split("=", 1)[1]); self.sent.append(data); c.sendall(self.reply); c.close()
+            if not self.reply.startswith(b"OK"): continue
             for line in self.answer(data): self.client.sendall(line.encode() + b"\r\n")
-def run_setup(device, answer, systems=None, vid="10c4"):
-    rx = FakeReceiver(device, answer)
+def run_setup(device, answer, systems=None, vid="10c4", **kw):
+    rx = FakeReceiver(device, answer, **kw)
     tty = T / f"tty{rx.port}"; usb = tty / "usbdev"; (usb / "port").mkdir(parents=True); (usb / "idVendor").write_text(vid + "\n")
     (tty / "ttyUSB0").mkdir(); (tty / "ttyUSB0" / "device").symlink_to(usb / "port")
     conf = T / f"c{rx.port}.conf"; conf.write_text(f'GPS_SYSTEMS="{systems}"\n' if systems else "")
     out = T / f"r{rx.port}.json"
     env = {**os.environ, "HU_GPSD": f"127.0.0.1:{rx.port}", "GPSD_SOCKET": rx.ctl, "HU_GPS_SETUP_FILE": str(out),
-           "HU_SYS_CLASS_TTY": str(tty), "HU_CONF": str(conf), "HU_GPS_IDENTIFY_S": "3", "HU_GPS_ACK_S": "1.5"}
+           "HU_SYS_CLASS_TTY": str(tty), "HU_CONF": str(conf), "HU_GPS_IDENTIFY_S": "3", "HU_GPS_ACK_S": "1.5", "HU_GPS_SKY_S": "3"}
     subprocess.run([sys.executable, str(ROOT / "bin/hu-gps-setup.py"), "/dev/ttyUSB0"], env=env, check=True, capture_output=True, timeout=30)
     return json.loads(out.read_text()), rx.sent
 def pmtk_ack(supported):
@@ -161,6 +164,12 @@ for ch in gnss[2:-2]: a = (a + ch) & 0xFF; b = (b + a) & 0xFF
 assert gnss[-2:] == bytes([a, b]), "UBX checksum"
 blocks = {g: f for g, _, _, _, f in (struct.unpack("<BBBBI", gnss[10 + i * 8: 18 + i * 8]) for i in range(gnss[9]))}
 assert all(blocks[g] & 1 for g in (0, 2, 6)) and not blocks[3] & 1, blocks                    # GPS, Galileo, GLONASS on; BeiDou off
+# gpsd answering ERROR (the Miata, 1.2.50) and no port to write to here: what the receiver tracks decides
+SKY = [{"gnssid": 0, "svid": 5}, {"gnssid": 6, "svid": 70}, {"gnssid": 2, "svid": 11}, {"gnssid": 1, "svid": 131}]
+r, sent = run_setup(MTK, pmtk_ack([1, 1, 1]), reply=b"ERROR\n", sky=SKY)
+assert r["ok"] and r["systems"] == ["GPS", "GLONASS", "Galileo"] and r["seen"] == ["GLONASS", "GPS", "Galileo"] and r["note"].startswith("on"), r
+r, sent = run_setup(MTK, pmtk_ack([1, 1, 1]), reply=b"ERROR\n")
+assert not r["ok"], r                                                   # nothing confirmed, nothing seen: still says so
 print("3) setup: Adafruit -> GPS + GLONASS + Galileo (or the most it can), GPS_SYSTEMS honoured, u-blox 7 stays GPS, u-blox M8 gets CFG-GNSS")
 
 # 4) the screens use it

@@ -108,6 +108,32 @@ for line in sys.stdin:
 print("fix:", {None: "no report", 0: "none", 1: "none yet", 2: "2D", 3: "3D"}.get(mode, mode))' 2>&1 | sort -u | head -12
   echo "satellite systems set: $(cat /run/headunit-gps.json 2>&1)"
   journalctl -b --no-pager -u gpsd -u 'gpsdctl@*' -u 'headunit-gps-setup@*' -n 30 2>&1 | tail -30
+  sec "clock (time with no internet: the CarPiHAT's clock chip, then the GPS)"
+  timedatectl 2>&1 | grep -E 'Local time|synchronized|NTP service|RTC time' | sed 's/^ *//'
+  echo "RTC setting: $(grep -E '^RTC=' /etc/headunit/headunit.conf 2>/dev/null || echo 'RTC not set'); /dev/rtc0: $([ -e /dev/rtc0 ] && echo present || echo none)"
+  dmesg 2>/dev/null | grep -iE 'rtc' | tail -4
+  echo "set from GPS: $(cat /run/headunit-clock.json 2>&1)"
+  if command -v i2cdetect >/dev/null; then
+    timeout 10 i2cdetect -y 1 2>&1 | tee /tmp/hu-i2c.txt
+    python3 - /tmp/hu-i2c.txt <<'PY'
+import re, sys
+found = {}
+for line in open(sys.argv[1]):
+    m = re.match(r"^([0-7]0):\s*(.*)$", line.rstrip())
+    if not m: continue
+    cells = m.group(2).split(); skip = 16 - len(cells) if m.group(1) == "00" else 0   # (row 00 starts at 0x03)
+    for i, cell in enumerate(cells):
+        if cell != "--": found[int(m.group(1), 16) + skip + i] = cell
+known = {0x68: "DS1307 / DS3231 clock", 0x51: "PCF8563 / PCF85063 clock", 0x52: "RV-3028 clock", 0x6F: "MCP7940 clock", 0x32: "RV-8803 clock"}
+for a, c in sorted(found.items()):
+    print(f"I2C 0x{a:02x}: {'in use by a driver' if c == 'UU' else 'answering'}" + (f" - {known[a]}" if a in known else ""))
+if 0x68 not in found and not any(a in found for a in known):
+    print("no clock chip answering on I2C bus 1: the clock has no coin cell, isn't connected, or the HAT has none (the GPS sets the time instead)")
+elif 0x68 in found and found[0x68] != "UU":
+    print("a chip answers at 0x68 but the RTC driver didn't take it: RTC= in headunit.conf may be the wrong type (ds3231?)")
+PY
+  else echo "i2cdetect not installed (i2c-tools)"; fi
+  journalctl -b --no-pager -u headunit-gps-time -n 6 2>&1 | tail -6
   sec "Hudiy"; ls -la "$H/.hudiy/share" 2>&1 | head -40
   (exec 3<>/dev/tcp/127.0.0.1/44405) 2>/dev/null && echo "Hudiy API (44405): answering" || echo "Hudiy API (44405): not answering"
   hp=$(pgrep -u "$UID_" -x hudiy | head -1)
