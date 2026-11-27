@@ -308,6 +308,7 @@ function resetMarkers() {
   state.vehicle?.remove();
   state.vehicle = new maplibregl.Marker({ element: vehicleEl(state.theme), rotationAlignment: 'map', pitchAlignment: 'map' })
     .setLngLat(pos).setRotation(state.heading).addTo(state.map);
+  sm.drawn = null;                                  // (the frame loop places the new arrow)
   if (state.dest) { state.destMarker?.remove(); state.destMarker = new maplibregl.Marker({ element: destEl(state.theme) }).setLngLat(state.dest.lnglat).addTo(state.map); }
 }
 
@@ -338,15 +339,85 @@ function gpsWaiting(g = state.gps) {
 }
 
 function onFix(p, track, speed) {
-  const prev = state.pos;
+  const prev = state.pos, now = performance.now();
+  const shown = smoothNow(now);                     // where the arrow is drawn this instant (before this fix)
   state.pos = p; state.speed = speed;
   if (track != null && speed > 1.5) state.heading = track;
   else if (prev && hav(prev, p) > 4) state.heading = bearing(prev, p);
-  state.vehicle?.setLngLat(p).setRotation(state.heading);
+  newFix(p, state.heading, speed, now, shown);
   const mph = state.units === 'imperial' ? speed * 2.23694 : speed * 3.6;
   $('speed').textContent = Math.round(mph);
   if (state.route) guide();
-  if (state.follow) camera();
+}
+
+// ------------------------------------------------------------------ the arrow glides instead of hopping
+// GPS gives about one fix a second. Moving the arrow only on each fix (and the map in a separate glide)
+// makes it hop. Instead, every screen frame:
+//   - the arrow keeps rolling forward from the last fix at the car's speed and heading (where the car is
+//     now, not where it was at the last fix), for up to PREDICT_MAX seconds if a fix is late;
+//   - when a fix lands somewhere a little different (a curve, braking), the difference is not snapped
+//     away: it fades out over a fraction of a second (FADE), the same for the arrow's direction;
+//   - the map camera rides on that same point, so arrow and road move together;
+//   - parked, GPS wander under PARK_JITTER metres is ignored, so a stopped car's arrow stays put.
+const FADE = { pos: 0.45, heading: 0.35, camera: 0.8 };   // seconds for a difference to fade to about a third
+const PREDICT_MAX = 1.6, STILL = 0.7, PARK_JITTER = 12, TELEPORT = 250;
+const sm = { anchor: null, heading: 0, speed: 0, at: 0, err: [0, 0], herr: 0, last: 0, cam: null, camErr: [0, 0], gesture: false, drawn: null };
+function angleDiff(a, b) { return ((a - b + 540) % 360) - 180; }        // a - b, the short way round (-180..180)
+function rollForward(p, deg, m) {                                       // p moved m metres toward deg
+  const k = m / R / rad;
+  return [p[0] + k * Math.sin(deg * rad) / Math.cos(p[1] * rad), p[1] + k * Math.cos(deg * rad)];
+}
+// where the car is at time `now` by the last fix (no smoothing): rolled forward when moving
+function predicted(now) {
+  if (!sm.anchor) return null;
+  const age = Math.max(0, Math.min(PREDICT_MAX, (now - sm.at) / 1000));
+  return sm.speed >= STILL ? rollForward(sm.anchor, sm.heading, sm.speed * age) : sm.anchor;
+}
+// the drawn arrow at `now`: the prediction plus what's left of the last correction
+function smoothNow(now) {
+  const p = predicted(now); if (!p) return null;
+  return { pos: [p[0] + sm.err[0], p[1] + sm.err[1]], heading: (sm.heading + sm.herr + 360) % 360 };
+}
+function newFix(p, heading, speed, now, shown) {
+  if (sm.anchor && speed < STILL && sm.speed < STILL && hav(sm.anchor, p) < PARK_JITTER) {   // parked: hold still
+    sm.at = now; sm.speed = speed; return;
+  }
+  sm.anchor = p; sm.heading = heading; sm.speed = speed; sm.at = now;
+  if (shown && hav(shown.pos, p) < TELEPORT) {                          // carry on from where the arrow is drawn
+    sm.err = [shown.pos[0] - p[0], shown.pos[1] - p[1]]; sm.herr = angleDiff(shown.heading, heading);
+  } else { sm.err = [0, 0]; sm.herr = 0; }                              // first fix, or a jump across town: go there
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.1, Math.max(0, (now - (sm.last || now)) / 1000)); sm.last = now;
+  const kp = Math.exp(-dt / FADE.pos), kh = Math.exp(-dt / FADE.heading);
+  sm.err = [sm.err[0] * kp, sm.err[1] * kp]; sm.herr *= kh;
+  if (Math.abs(sm.herr) < 0.05) sm.herr = 0;
+  const s = smoothNow(now); if (!s || !state.vehicle || currentApp !== 'map') return;   // (map covered: nothing to draw)
+  const d = sm.drawn, moved = !d || Math.abs(d.pos[0] - s.pos[0]) + Math.abs(d.pos[1] - s.pos[1]) > 1e-8 || Math.abs(angleDiff(d.heading, s.heading)) > 0.05;
+  if (moved) { state.vehicle.setLngLat(s.pos).setRotation(s.heading); sm.drawn = s; }
+  if (state.follow && currentApp === 'map' && !sm.gesture) followCamera(s, dt, moved);
+  else sm.cam = null;
+}
+// the camera: centred on the drawn arrow every frame; zoom / tilt / turn / room for the route panel
+// ease toward what cameraFor() wants (pulling back with speed, the view button) instead of jumping
+function followCamera(s, dt, moved) {
+  const m = state.map;
+  const want = cameraFor(state.view, !!state.route, state.speed, m.getContainer().clientHeight, m.getZoom(), m.getBearing(), s.heading);
+  if (!sm.cam) {                                                         // (just started following: glide from where the map is)
+    const c = m.getCenter().toArray();
+    sm.cam = { zoom: m.getZoom(), pitch: m.getPitch(), bearing: m.getBearing(), padding: { ...m.getPadding() } };
+    sm.camErr = [c[0] - s.pos[0], c[1] - s.pos[1]];
+  }
+  const k = 1 - Math.exp(-dt / FADE.camera), c = sm.cam, ke = Math.exp(-dt / (FADE.camera / 2));
+  const before = JSON.stringify(c);
+  c.zoom += (want.zoom - c.zoom) * k; c.pitch += (want.pitch - c.pitch) * k;
+  c.bearing = (c.bearing - angleDiff(c.bearing, want.bearing) * k + 360) % 360;
+  for (const side of ['left', 'right', 'top', 'bottom']) c.padding[side] += ((want.padding[side] || 0) - (c.padding[side] || 0)) * k;
+  sm.camErr = [sm.camErr[0] * ke, sm.camErr[1] * ke];
+  if (Math.abs(sm.camErr[0]) + Math.abs(sm.camErr[1]) < 1e-7) sm.camErr = [0, 0];
+  if (!moved && JSON.stringify(c) === before && !sm.camErr[0] && !sm.camErr[1]) return;   // nothing changed: let the map rest
+  m.jumpTo({ center: [s.pos[0] + sm.camErr[0], s.pos[1] + sm.camErr[1]], zoom: c.zoom, pitch: c.pitch, bearing: c.bearing, padding: c.padding });
 }
 
 // Two ways to look at the road (the view button, top left; Settings > Driving > Map view):
@@ -363,10 +434,9 @@ function cameraFor(view, nav, speed, mapH, curZoom, curBearing, heading) {
            zoom: nav ? (speed > 25 ? 15.2 : speed > 13 ? 15.8 : 16.4) : Math.max(curZoom, 14.5),
            padding: nav ? { left: 340, top: 60, bottom: 0, right: 80 } : { left: 0, top: 0, bottom: 0, right: 0 } };
 }
-function camera(ms) {
-  if (currentApp !== 'map') return;                // covered by Music / Radio / Settings: no map animation work
-  const m = state.map, c = cameraFor(state.view, !!state.route, state.speed, m.getContainer().clientHeight, m.getZoom(), m.getBearing(), state.heading);
-  m.easeTo({ center: state.pos, ...c, ...(ms ? { duration: ms } : { duration: SIM ? 900 : 950, easing: (x) => x }) });   // steady glide between fixes
+function camera() {                                // (follow the car again: the frame loop glides there from where the map is)
+  sm.cam = null;
+  if (PREVIEW && state.pos) { const m = state.map; m.jumpTo({ center: state.pos, ...cameraFor(state.view, !!state.route, state.speed, m.getContainer().clientHeight, m.getZoom(), m.getBearing(), state.heading) }); }
 }
 const VIEW_ICONS = {
   bird: '<svg class="icon" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 8l3.5 8-3.5-2-3.5 2z"/></svg>',
@@ -379,7 +449,7 @@ function applyView(view, announce = false) {
   if (announce) toast(t(state.view === 'chase' ? 'nav.view_chase' : 'nav.view_bird'), 1800);
   if (!state.map) return;
   state.follow = true;
-  if (state.pos) camera(700);
+  if (state.pos) camera();
   else state.map.easeTo({ pitch: state.view === 'chase' ? CHASE_PITCH : 0, duration: 700 });
 }
 async function toggleView() {
@@ -704,8 +774,14 @@ function setupLongPress() {
   map.on('touchend', () => clearTimeout(timer));
   map.on('contextmenu', (e) => pick(e.lngLat));
   map.on('click', 'hu-fuel', (e) => { const f = e.features?.[0]; if (f) showFuel({ ...f.properties, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] }); });
-  map.on('moveend', () => { clearTimeout(fuelTimer); fuelTimer = setTimeout(() => { refreshFuel(); refreshCams(); }, 300); });
+  map.on('moveend', () => {                          // (while following, the map moves every frame: look at most ~3 times a second)
+    if (!fuelTimer) fuelTimer = setTimeout(() => { fuelTimer = null; refreshFuel(); refreshCams(); }, 300);
+  });
   map.on('dragstart', () => { state.follow = false; });
+  for (const g of ['zoom', 'rotate', 'pitch']) {                        // a pinch / twist while following: hands off till it's done
+    map.on(g + 'start', (e) => { if (e.originalEvent) sm.gesture = true; });
+    map.on(g + 'end', (e) => { if (e.originalEvent || sm.gesture) { sm.gesture = false; sm.cam = null; } });
+  }
 }
 function pick(lngLat) {
   const gas = state.map.getLayer('hu-fuel') && state.map.queryRenderedFeatures(state.map.project(lngLat), { layers: ['hu-fuel'] })[0];
@@ -1196,6 +1272,7 @@ async function main() {
     const settled = Promise.race([new Promise(r => state.map.once('idle', r)), new Promise(r => setTimeout(r, 10000))]);
     logEvent('map_load', { ms: Math.round(performance.now() - t0), theme: state.theme.id });
     addFuelLayer(); addCamLayer(); addChoiceLayers(); addRouteLayers(); resetMarkers(); refreshFuel();
+    if (!PREVIEW) requestAnimationFrame(frame);       // the arrow and camera, every frame
     const st = await api('/api/status').catch(() => null);
     if (st && !st.maps.basemap) $('nomaps').classList.remove('hidden');
     state.night = !!st?.night; applyNight();
