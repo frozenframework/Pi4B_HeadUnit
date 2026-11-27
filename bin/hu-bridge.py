@@ -87,7 +87,8 @@ DEFAULT_SETTINGS = {"theme": C("DEFAULT_THEME", "neon-overdrive"), "units": "imp
                     "avoidCameras": C("AVOID_CAMERAS", "off"), "avoidCamerasWhich": "flock", "routeChoices": True, "searchRadius": 20,
                     "dayNight": False, "dayTheme": "sunset-junction", "nightTheme": C("DEFAULT_THEME", "neon-overdrive"),
                     "display": {"level": 100, "auto": True, "day": 100, "night": 45, "method": "auto"}, "radio": {"band": "FM", "FM": 101100, "AM": 740,
-                    "presets": {"FM": [], "AM": []}}}
+                    "presets": {"FM": [], "AM": []}},
+                    "btSpeaker": None, "btSpeakerAuto": True}
 
 def read_json(p, default):
     try:
@@ -1212,6 +1213,97 @@ async def contacts_watch():
         except Exception as e: log.warning("contacts: %s", e)
         await asyncio.sleep(float(C("CONTACTS_EVERY", "20")))
 
+# ---------------------------------------------------------------- a Bluetooth speaker (Settings > Sound)
+import hu_btspeaker
+speakers = hu_btspeaker.Speakers(busctl=C("BUSCTL", "busctl"))
+_bt = {"busy": None, "name": None, "error": None, "found": [], "searched": False, "at": 0, "user_off": False, "routed": None}
+
+def bt_save(d):
+    s = settings(); s["btSpeaker"] = d; write_json(USER_DIR / "settings.json", s)
+
+def bt_job(op, address=None):
+    """One Settings action at a time (in a thread): find / connect / disconnect / forget."""
+    _bt.update(error=None, at=time.time())
+    try:
+        if op == "find":
+            _bt["busy"] = "finding"; _bt["found"] = [d["address"] for d in speakers.find(float(C("BT_SCAN_S", "12")))]; _bt["searched"] = True
+            usage("bt_speaker_find", n=len(_bt["found"]))
+        elif op == "connect":
+            d = next((x for x in speakers.devices() if x["address"] == address), {"name": address})
+            _bt.update(busy="pairing" if not d.get("paired") else "connecting", name=d["name"])
+            name = speakers.connect(address, progress=lambda step: _bt.update(busy=step))
+            bt_save({"address": address, "name": name}); _bt.update(user_off=False, routed=address)
+            usage("bt_speaker", op="connect", ok=True, name=name)
+        elif op == "disconnect":
+            _bt["busy"] = "disconnecting"; speakers.disconnect(address); _bt.update(user_off=True, routed=None)
+            usage("bt_speaker", op="disconnect")
+        elif op == "forget":
+            _bt["busy"] = "forgetting"; speakers.forget(address); _bt.update(routed=None)
+            if (settings().get("btSpeaker") or {}).get("address") == address: bt_save(None)
+            usage("bt_speaker", op="forget")
+    except Exception as e:
+        code = "sound" if str(e) == "no_sink" else hu_btspeaker.friendly(e)
+        _bt["error"] = code; log.warning("bluetooth speaker %s: %s", op, e)
+        if op == "connect": usage("bt_speaker", op="connect", ok=False, error=code)
+    finally:
+        _bt["busy"] = None; _bt["at"] = time.time()
+
+async def bt_speaker_api(request):
+    loop = asyncio.get_running_loop()
+    if request.method == "POST":
+        body = await request.json(); op = body.get("op"); address = str(body.get("address") or "").upper()
+        if op not in ("find", "connect", "disconnect", "forget") or (op != "find" and not re.fullmatch(r"([0-9A-F]{2}:){5}[0-9A-F]{2}", address)):
+            return web.json_response({"ok": False, "error": "bad_request"}, status=400)
+        if _bt["busy"]: return web.json_response({"ok": False, "error": "busy"})
+        _bt["busy"] = "starting"; loop.run_in_executor(None, bt_job, op, address or None)
+        return web.json_response({"ok": True})
+    s = settings()
+    try:
+        path, powered = await loop.run_in_executor(None, speakers.adapter)
+        devs = await loop.run_in_executor(None, speakers.speakers) if path else []
+    except Exception as e:
+        return web.json_response({"available": False, "error": hu_btspeaker.friendly(e), "busy": _bt["busy"]})
+    saved = s.get("btSpeaker") or None
+    found = set(_bt["found"])
+    shown = [{k: d[k] for k in ("address", "name", "paired", "connected")} | {"new": d["address"] in found and not d["paired"]}
+             for d in devs if d["paired"] or d["address"] in found]
+    playing = next((d for d in shown if d["connected"] and (saved or {}).get("address") == d["address"]), None)
+    return web.json_response({"available": bool(path), "powered": powered, "busy": _bt["busy"], "name": _bt["name"],
+                              "error": _bt["error"], "saved": saved, "auto": s.get("btSpeakerAuto", True),
+                              "playing": playing and playing["name"], "devices": shown, "searched": _bt["searched"]})
+
+async def bt_speaker_watch():
+    """Reconnect the saved speaker (Reconnect by itself): soon after start, then every BT_RETRY_S seconds
+    for the first 5 minutes and every 2 minutes after; one that connects by itself gets the sound too.
+    Not after you tapped Disconnect, until it's connected again from Settings."""
+    if not shutil.which(C("BUSCTL", "busctl")): return
+    loop = asyncio.get_running_loop()
+    await map_up(float(C("BT_START_WAIT", "30")))
+    started = time.monotonic()
+    while True:
+        s = settings(); saved = s.get("btSpeaker") or {}
+        a = saved.get("address")
+        try:
+            if a and not _bt["busy"]:
+                d = next((x for x in await loop.run_in_executor(None, speakers.devices) if x["address"] == a), None)
+                if d and d["connected"]:
+                    if _bt["routed"] != a:                     # connected (by itself or at start): give it the sound once
+                        if await loop.run_in_executor(None, speakers.route_to, a): _bt["routed"] = a; usage("bt_speaker", op="auto", ok=True)
+                elif d and s.get("btSpeakerAuto", True) and not _bt["user_off"]:
+                    _bt.update(routed=None, busy="reconnecting", name=d["name"])
+                    try:
+                        await loop.run_in_executor(None, lambda: speakers.connect(a))
+                        _bt["routed"] = a; usage("bt_speaker", op="auto", ok=True)
+                    except Exception as e:
+                        log.info("bluetooth speaker: not reconnected (%s)", hu_btspeaker.friendly(e))
+                    finally:
+                        _bt["busy"] = None
+                else:
+                    _bt["routed"] = None
+        except Exception as e:
+            log.warning("bluetooth speaker: %s", e)
+        await asyncio.sleep(float(C("BT_RETRY_S", "30")) if time.monotonic() - started < 300 else 120)
+
 async def contacts_api(request):
     if request.method == "GET" and request.match_info.get("what") == "book":
         return web.json_response(contacts.book())
@@ -1620,6 +1712,7 @@ async def on_start(app):
     app["voices"] = asyncio.create_task(voice_watch())
     app["parked"] = asyncio.create_task(parked_watch())
     app["contacts"] = asyncio.create_task(contacts_watch())
+    app["bt_speaker"] = asyncio.create_task(bt_speaker_watch())
     app["routing"] = asyncio.create_task(routing_watch())
     app["search_geo"] = asyncio.create_task(search_geo_watch())
     app["diag"] = asyncio.create_task(diag_watch())
@@ -1726,6 +1819,7 @@ def make_app():
     app.router.add_route("*", "/api/favorites", favorites_api)
     app.router.add_route("*", "/api/places", places_api)
     app.router.add_route("*", "/api/contacts", contacts_api)
+    app.router.add_route("*", "/api/bt-speaker", bt_speaker_api)
     app.router.add_route("*", "/api/boot", boot_api)
     app.router.add_route("*", "/api/diag", diag_api)
     app.router.add_get("/api/diag/{name}", diag_api)

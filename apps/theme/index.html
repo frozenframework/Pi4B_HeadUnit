@@ -7,6 +7,7 @@
   <button data-page="skins" data-log="pg_skins" data-i18n="set.skins">Map skin</button>
   <button data-page="display" data-log="pg_display" data-i18n="set.display">Display</button>
   <button data-page="drive" data-log="pg_drive" data-i18n="set.driving">Driving</button>
+  <button data-page="sound" data-log="pg_sound" data-i18n="set.sound">Sound</button>
   <button data-page="region" data-log="pg_region" data-i18n="set.region">Region &amp; language</button>
   <button data-page="maps" data-log="pg_maps" data-i18n="set.maps">Maps</button>
   <button data-page="updates" data-log="pg_updates" data-i18n="set.updates">Updates</button>
@@ -43,6 +44,12 @@
     <div class="opt"><div><b data-i18n="set.units">Units</b><div class="sub" data-i18n="set.units_sub">Distances and speed</div></div><button id="units" class="sw"></button></div>
     <div class="opt"><div><b data-i18n="set.night_skins">Dim light skins at night</b><div class="sub" data-i18n="set.dash_wire">Uses the dash-light wire</div></div><button id="nightAuto" class="sw"></button></div>
     <div class="opt"><div><b data-i18n="set.hudiy_colors">Skin Hudiy with the map skin</b><div class="sub" data-i18n="set.hudiy_colors_sub">Colors, backgrounds, and CarPlay / Android Auto day or night look</div></div><button id="syncHudiyColors" class="sw"></button></div>
+  </section>
+  <section id="sound" class="page hidden">
+    <div class="opt"><div><b data-i18n="set.bt_speaker">Bluetooth speaker</b><div class="sub" data-i18n="set.bt_speaker_sub">Play everything (music, CarPlay or Android Auto, directions and calls) on a Bluetooth speaker instead of the car's speakers. Put the speaker in pairing mode, then tap Find speakers.</div><div id="btInfo" class="sub"></div></div>
+      <button id="btFind" class="primary" data-log="bt_find" data-i18n="set.bt_find">Find speakers</button></div>
+    <div id="btList"></div>
+    <div class="opt"><div><b data-i18n="set.bt_auto">Reconnect by itself</b><div class="sub" data-i18n="set.bt_auto_sub">Connects the saved speaker when the head unit starts or the speaker is turned on</div></div><button id="btSpeakerAuto" class="sw" data-log="bt_auto"></button></div>
   </section>
   <section id="region" class="page hidden">
     <div class="opt"><div><b data-i18n="set.language">Language</b><div class="sub" data-i18n="set.language_sub">Head-unit screens and spoken directions change right away</div></div><button id="langBtn" class="sw" data-log="pick_language"></button></div>

@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Stand-in for busctl / bluetoothctl / pw-dump / wpctl in tests (tools/tests/test_bt_speaker.py): one
+program, called by those names (symlinks), sharing a state file ($FAKE_BT_STATE). Every call is logged."""
+import json, os, sys
+from pathlib import Path
+
+ST = Path(os.environ["FAKE_BT_STATE"])
+st = json.loads(ST.read_text())
+me = Path(sys.argv[0]).name; args = sys.argv[1:]
+st.setdefault("calls", []).append([me] + args)
+A2DP = "0000110b-0000-1000-8000-00805f9b34fb"
+def save(): ST.write_text(json.dumps(st))
+def path(mac): return "/org/bluez/hci0/dev_" + mac.replace(":", "_")
+def by_path(p): return next(d for d in st["devices"] if path(d["address"]) == p)
+
+if me == "busctl":
+    a = [x for x in args if not x.startswith("--")]
+    if a[:2] == ["call", "org.bluez"] and a[3:5] == ["org.freedesktop.DBus.ObjectManager", "GetManagedObjects"]:
+        objs = {"/org/bluez/hci0": {"org.bluez.Adapter1": {"Powered": {"type": "b", "data": True}}}}
+        for d in st["devices"]:
+            if d.get("hidden") and not st.get("scanned"): continue
+            dev = {"Address": {"data": d["address"]}, "Alias": {"data": d["name"]}, "Paired": {"data": d.get("paired", False)},
+                   "Connected": {"data": d.get("connected", False)}, "Trusted": {"data": d.get("trusted", False)},
+                   "UUIDs": {"data": d.get("uuids", [])}, "Icon": {"data": d.get("icon", "")}}
+            if st.get("scanned") and d.get("rssi") is not None: dev["RSSI"] = {"data": d["rssi"]}
+            objs[path(d["address"])] = {"org.bluez.Device1": dev}
+        print(json.dumps({"type": "a{oa{sa{sv}}}", "data": [objs]}))
+    elif a[:1] == ["call"] and a[3] == "org.bluez.Device1":
+        d = by_path(a[2]); m = a[4]
+        if d.get("fail") == m: save(); print(f"Call failed: {d.get('error', 'Page Timeout')}", file=sys.stderr); sys.exit(1)
+        if m == "Pair": d["paired"] = True
+        elif m in ("ConnectProfile", "Connect"):
+            d["connected"] = True
+            st.setdefault("sinks", []).append({"id": 90 + len(st["sinks"]), "name": "bluez_output." + d["address"].replace(":", "_") + ".1", "bt": d["address"]})
+        elif m == "Disconnect":
+            d["connected"] = False; st["sinks"] = [s for s in st["sinks"] if s.get("bt") != d["address"]]
+    elif a[:1] == ["call"] and a[3] == "org.bluez.Adapter1" and a[4] == "RemoveDevice":
+        st["devices"] = [d for d in st["devices"] if path(d["address"]) != a[6]]
+    elif a[:1] == ["set-property"]:
+        by_path(a[2])["trusted"] = a[-1] == "true"
+elif me == "bluetoothctl":
+    st["scanned"] = True
+elif me == "pw-dump":
+    out = []
+    for s in st.get("sinks", []):
+        props = {"media.class": "Audio/Sink", "node.name": s["name"], "priority.session": s.get("priority", 1000)}
+        if s.get("bt"): props["api.bluez5.address"] = s["bt"]
+        out.append({"id": s["id"], "type": "PipeWire:Interface:Node", "info": {"props": props}})
+    print(json.dumps(out))
+elif me == "wpctl":
+    if args[:1] == ["set-default"]: st["default"] = int(args[1])
+    elif args[:1] == ["inspect"]:
+        s = next((x for x in st.get("sinks", []) if x["id"] == st.get("default")), None)
+        print(f'id {st.get("default")}, type PipeWire:Interface:Node\n  node.name = "{s["name"] if s else ""}"')
+save()

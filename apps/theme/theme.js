@@ -43,7 +43,7 @@ function page(id) {
   document.querySelector(`#side [data-page="${id}"]`)?.scrollIntoView({ block: 'center' });
   requestAnimationFrame(() => mainCue?.());
   document.querySelectorAll('[data-page]').forEach(b => b.classList.toggle('on', b.dataset.page === id));
-  ({ maps, about, display, updates, region, dev })[id]?.();
+  ({ maps, about, display, updates, region, dev, sound })[id]?.();
   if (id === 'dev') { contactsInfo(); gpsInfo(); touchInfo(); }
 }
 // Day and night skins: with the switch on, the cards pick the skin for the selected slot (day or night);
@@ -87,7 +87,7 @@ function wireSkins() {
 }
 const onOff = (v) => v ? t('common.on') : t('common.off');
 function switches() {
-  for (const k of ['startOnMap', 'voice', 'nightAuto', 'syncHudiyColors', 'routeChoices']) {
+  for (const k of ['startOnMap', 'voice', 'nightAuto', 'syncHudiyColors', 'routeChoices', 'btSpeakerAuto']) {
     const b = $(k); b.textContent = onOff(S[k]); b.classList.toggle('on', !!S[k]);
     b.onclick = async () => {
       S = await saveSettings({ [k]: !S[k] }); logEvent('setting', { k, v: S[k] }); switches();
@@ -105,6 +105,37 @@ function switches() {
   choice('mapView', 'mapView', [{ value: 'bird', label: t('nav.view_bird') }, { value: 'chase', label: t('nav.view_chase') }], 'bird');
   choice('units', 'units', [{ value: 'imperial', label: t('set.miles') }, { value: 'metric', label: t('set.kilometers') }], 'imperial');
 }
+
+// ---- Sound: a Bluetooth speaker for everything the head unit plays (bin/hu_btspeaker.py)
+const BT_STEPS = { starting: 'set.bt_connecting', pairing: 'set.bt_pairing', connecting: 'set.bt_connecting', sound: 'set.bt_connecting',
+                   reconnecting: 'set.bt_connecting', disconnecting: 'set.bt_disconnecting', forgetting: 'set.bt_disconnecting' };
+const BT_ERR = { pair: 'set.bt_err_pair', answer: 'set.bt_err_answer', gone: 'set.bt_err_gone', bt_off: 'set.bt_err_bt_off',
+                 permission: 'set.bt_err_permission', sound: 'set.bt_err_sound' };
+async function sound() {
+  const r = await api('/api/bt-speaker').catch(() => null); if (!r) return;
+  const busy = r.busy, info = $('btInfo');
+  $('btFind').disabled = !!busy || !r.available;
+  $('btFind').textContent = busy === 'finding' ? t('set.bt_finding') : t('set.bt_find');
+  if (!r.available) info.textContent = t('set.bt_no_bt');
+  else if (busy && busy !== 'finding') info.textContent = t(BT_STEPS[busy] || 'set.bt_connecting', { name: r.name || '' });
+  else if (r.error) info.textContent = t('set.bt_failed', { name: r.name || t('set.bt_speaker'), error: t(BT_ERR[r.error] || 'set.bt_err_other') });
+  else if (r.playing) info.textContent = t('set.bt_playing', { name: r.playing });
+  else if (r.saved) info.textContent = t('set.bt_saved', { name: r.saved.name });
+  else info.textContent = t('set.bt_not_connected');
+  const list = $('btList');
+  list.innerHTML = (r.devices || []).map(d => `<div class="opt"><div><b>${esc(d.name)}</b><div class="sub">${esc(
+      d.connected ? t('set.bt_state_on') : d.paired ? t('set.bt_state_paired') : t('set.bt_state_new'))}</div></div>
+    <div class="row">${d.paired ? `<button class="ghost" data-bt="forget" data-a="${esc(d.address)}">${esc(t('set.bt_forget'))}</button>` : ''}
+    <button class="${d.connected ? 'ghost' : 'primary'}" data-bt="${d.connected ? 'disconnect' : 'connect'}" data-a="${esc(d.address)}">${esc(t(d.connected ? 'set.bt_disconnect' : 'set.bt_connect'))}</button></div></div>`).join('')
+    || (busy === 'finding' ? '' : r.searched ? `<p class="muted small">${esc(t('set.bt_none_found'))}</p>` : '');
+  list.querySelectorAll('[data-bt]').forEach(b => { b.disabled = !!busy; b.onclick = () => btDo(b.dataset.bt, b.dataset.a); });
+}
+async function btDo(op, address) {
+  const r = await api('/api/bt-speaker', { json: { op, address } }).catch(() => null);
+  if (r && !r.ok && r.error === 'busy') toast(t('set.bt_busy'));
+  logEvent('bt_speaker', { op }); setTimeout(sound, 300);
+}
+function wireSound() { $('btFind').onclick = () => btDo('find'); }
 
 // ---- Display: brightness / auto-dim (hu-dimmer applies it within a quarter second)
 let dimTimer = null;
@@ -591,10 +622,11 @@ function askGoBack(v, cur) {
   $('updCheck').onclick = async () => { const r = await api('/api/update/check', { json: {} }); toast(r.message || ''); setTimeout(updates, 2000); };
   $('exitBtn').onclick = exitSettings;
   mainCue = scrollCue(document.querySelector('main')); scrollCue($('side'));
-  wireVoice(); wireSkins(); cards(); switches(); wireDisplay(); followTheme((s) => { S = s; cards(); }); wireRegion(); wireDev(); wireContacts(); wireDiag(); wireCams(); page(new URLSearchParams(location.search).get('page') || 'skins');
+  wireVoice(); wireSkins(); cards(); switches(); wireDisplay(); followTheme((s) => { S = s; cards(); }); wireRegion(); wireDev(); wireContacts(); wireDiag(); wireCams(); wireSound(); page(new URLSearchParams(location.search).get('page') || 'skins');
   setInterval(() => { if (!$('maps').classList.contains('hidden')) mapProgress(); }, 2000);
   setInterval(() => { if ((contactsBusy && !$('maps').classList.contains('hidden')) || !$('dev').classList.contains('hidden')) contactsInfo(); }, 1500);
   setInterval(() => { if (!$('dev').classList.contains('hidden')) gpsInfo(); }, 3000);
+  setInterval(() => { if (!$('sound').classList.contains('hidden')) sound(); }, 1500);
   setInterval(() => { if (!$('maps').classList.contains('hidden')) maps(); }, 15000);
   setInterval(() => { if (!$('display').classList.contains('hidden')) display(); }, 2000);
   setInterval(() => { if (!$('updates').classList.contains('hidden')) updates(); }, 3000);
