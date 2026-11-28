@@ -118,9 +118,30 @@ Part by part
               bore for the antenna plug's sleeve; an 11 mm hex grip; an SMA male coupling nut (5/16" =
               7.94 mm hex) with a center pin. 33 mm long overall. Real adapters run about 25-40 mm.
 
+12. chenyang FPC 20-pin HDMI (Type A) male, 90 deg UP angled (Amazon B0C6MFXFMQ) -> chenyang_fpc20_hdmi_a_up90.step
+13. chenyang FPC 20-pin Micro HDMI male, 90 deg UP angled (Amazon B01LYO4IFO) -> chenyang_fpc20_micro_hdmi_up90.step
+   (Added 2026-11-27. The two ends of a flat ribbon HDMI cable: HDMI for the Waveshare screen, Micro HDMI
+   for the Pi 4. Each plug sits on a small board with a 20-pin 0.5 mm FPC socket.)
+   Source: OFFICIAL STEP not available. Amazon wouldn't let the listings be read here (it blocks
+   automated readers); the product names came from search results (amazon.com / amazon.com.au titles).
+   Modelled on the same design sold by Adafruit as "DIY HDMI Cable Parts" (right-angle plugs):
+     HDMI: 19.0 x 17.0 x 15.0 mm, 3.2 g (Adafruit 3550; 3549 lists 19.0 x 17.0 x 16.5 mm)
+     Micro HDMI: 17.5 x 15.0 x 14.5 mm, 1.4 g (Adafruit 3557 data sheet; 3558 lists 14.8 mm)
+   ASSUMED:
+     - which of those numbers is width / length / height: modelled as plug width x length along the
+       plug x height, with the plug toward +Y and a board standing up behind it.
+     - "up angled" = the ribbon leaves at 90 deg out of the plug's top (broad) face, as chenyang's FPV
+       cable listings use the word. A 12 mm stub of 0.3 mm ribbon shows which way (it is not part of the
+       plug, so the files' total height is 29 mm).
+     - plug shells: HDMI 14.0 x 4.5 mm, 9.5 mm long; Micro HDMI 6.4 x 2.8 mm, 7.5 mm long (standard sizes).
+     - FPC socket position (centred on the board's top edge) and ribbon width (~12 mm).
+   Check against the real parts: the plug-to-board offset and the board height decide the clearance
+   behind the Pi and the screen.
+
 Summary
 -------
   Official STEP: 1 (CarPiHAT, from its designer; kept out of the public repo)
   Modelled from published dimensions: 7 (CCPA, UCA202, R1002, Adafruit 3367, Anker hub, armor case, GPS 4279)
   Modelled mostly from estimates: 3 (generic buck converter, RTL-SDR V4 body, Motorola-SMA adapter)
+  Modelled from a sister product's sizes: 2 (the chenyang flat HDMI plugs, from Adafruit's DIY HDMI parts)
   (The CCPA lead/body split, the hub's power input and the R1002 terminal layout are also estimates.)

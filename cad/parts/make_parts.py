@@ -251,6 +251,36 @@ def motorola_f_to_sma_m_adapter():
     pin = cyl(0.9, 6.0, at=(6.0, 0, r), axis="X")
     return jack.union(socket).union(grip).union(neck).union(nut).union(pin)
 
+# ------------------------------------------------------------------ 12 / 13. chenyang 20-pin FPC HDMI plugs, 90 deg up
+# The two ends of a flat (ribbon) HDMI cable: each plug sits on a small board with a 20-pin, 0.5 mm FPC
+# socket; "up angled" = the ribbon leaves at 90 deg to the plug, out of the plug's top (broad) face.
+# Overall sizes from the same design sold by Adafruit (DIY HDMI Cable Parts, right-angle versions):
+# HDMI 19.0 x 17.0 x 15.0 mm (3550), Micro HDMI 17.5 x 15.0 x 14.5 mm (3557). Layout ASSUMED: plug toward
+# +Y, the board standing up behind it (X wide, Z tall), the FPC socket in its top edge, ribbon going +Z.
+FPC_W = 12.0                                 # 20-pin 0.5 mm FPC ribbon width (ASSUMED ~12 mm)
+def _hdmi_up(overall, shell, plug_len, plug_z):
+    W, L, H = overall
+    sw, sh = shell
+    body_l = L - plug_len
+    body = box(W, body_l, H, at=(0, body_l / 2, 0), r=1.0)
+    zif = box(FPC_W + 3.0, 4.0, 2.2, at=(0, body_l / 2, H - 0.01))             # the FPC socket's latch on top
+    slot = box(FPC_W + 0.4, 0.6, 2.2, at=(0, body_l / 2, H - 0.01))
+    shell_ = (cq.Workplane("XZ").rect(sw, sh).extrude(-plug_len).edges("|Y").chamfer(min(1.0, sh / 3))
+              .translate((0, body_l, plug_z + sh / 2)))
+    tongue = box(sw - 2.0, plug_len - 1.0, sh * 0.35, at=(0, body_l + (plug_len - 1.0) / 2 + 1.0, plug_z + sh * 0.32))
+    ribbon = box(FPC_W, 0.3, 12.0, at=(0, body_l / 2, H + 2.2 - 0.01))              # a ribbon stub: which way it leaves
+    return body.union(zif).cut(slot).union(shell_.cut(tongue)).union(ribbon)
+
+@part
+def chenyang_fpc20_hdmi_a_up90():
+    """chenyang FPC 20-pin HDMI (Type A) male, 90 deg up angled (Amazon B0C6MFXFMQ): the screen end."""
+    return _hdmi_up((19.0, 17.0, 15.0), (14.0, 4.5), 9.5, 2.0)
+
+@part
+def chenyang_fpc20_micro_hdmi_up90():
+    """chenyang FPC 20-pin Micro HDMI (Type D) male, 90 deg up angled (Amazon B01LYO4IFO): the Pi 4 end."""
+    return _hdmi_up((17.5, 15.0, 14.5), (6.4, 2.8), 7.5, 2.0)
+
 if __name__ == "__main__":
     want = sys.argv[1:] or list(PARTS)
     for name in want:
