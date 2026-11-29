@@ -81,7 +81,7 @@ def system_language():
     return "en"
 
 DEFAULT_SETTINGS = {"theme": C("DEFAULT_THEME", "neon-overdrive"), "units": "imperial", "voice": True,
-                    "language": system_language(), "lastPos": None,
+                    "language": system_language(), "lastPos": None, "activeRoute": None,
                     "syncHudiyColors": True, "nightAuto": True, "startOnMap": True, "phoneScreen": "map",
                     "voicePack": "standard", "mapView": "bird", "routeStyle": C("ROUTE_STYLE", "fastest"),
                     "avoidCameras": C("AVOID_CAMERAS", "off"), "avoidCamerasWhich": "flock", "routeChoices": True, "searchRadius": 20,
@@ -98,8 +98,12 @@ def read_json(p, default):
         return default
 
 def write_json(p, data):
+    """Written whole or not at all, also if the power goes off right then (the route in progress lives
+    in settings.json): a temp file, flushed to the SD card, then renamed over the old one."""
     p = Path(p); tmp = p.with_suffix(p.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, indent=1)); tmp.replace(p)
+    with open(tmp, "w") as f:
+        f.write(json.dumps(data, indent=1)); f.flush(); os.fsync(f.fileno())
+    tmp.replace(p)
 
 def settings():
     s = dict(DEFAULT_SETTINGS); s.update(read_json(USER_DIR / "settings.json", {}))

@@ -466,7 +466,8 @@
   "nav.bt_title": "Bluetooth audio",
   "nav.bt_more": "Find new devices",
   "nav.bt_directions": "Directions",
-  "nav.bt_car_sub": "The car's speakers"
+  "nav.bt_car_sub": "The car's speakers",
+  "nav.resuming": "Continuing your route to {name}"
  },
  "es": {
   "common.back": "Atrás",
@@ -934,7 +935,8 @@
   "nav.bt_title": "Audio Bluetooth",
   "nav.bt_more": "Buscar dispositivos nuevos",
   "nav.bt_directions": "Indicaciones",
-  "nav.bt_car_sub": "Los altavoces del auto"
+  "nav.bt_car_sub": "Los altavoces del auto",
+  "nav.resuming": "Continuando su ruta a {name}"
  },
  "zh": {
   "common.back": "返回",
@@ -1423,7 +1425,8 @@
   "nav.bt_title": "蓝牙音频",
   "nav.bt_more": "查找新设备",
   "nav.bt_directions": "导航语音",
-  "nav.bt_car_sub": "车内扬声器"
+  "nav.bt_car_sub": "车内扬声器",
+  "nav.resuming": "继续前往 {name} 的路线"
  },
  "tl": {
   "common.back": "Bumalik",
@@ -1912,7 +1915,8 @@
   "nav.bt_title": "Bluetooth audio",
   "nav.bt_more": "Maghanap ng bagong device",
   "nav.bt_directions": "Direksyon",
-  "nav.bt_car_sub": "Speaker ng kotse"
+  "nav.bt_car_sub": "Speaker ng kotse",
+  "nav.resuming": "Itinutuloy ang ruta mo papunta sa {name}"
  },
  "vi": {
   "common.back": "Quay lại",
@@ -2380,7 +2384,8 @@
   "nav.bt_title": "Âm thanh Bluetooth",
   "nav.bt_more": "Tìm thiết bị mới",
   "nav.bt_directions": "Chỉ đường",
-  "nav.bt_car_sub": "Loa xe"
+  "nav.bt_car_sub": "Loa xe",
+  "nav.resuming": "Tiếp tục lộ trình đến {name}"
  },
  "ar": {
   "common.back": "رجوع",
@@ -2848,7 +2853,8 @@
   "nav.bt_title": "صوت البلوتوث",
   "nav.bt_more": "البحث عن أجهزة جديدة",
   "nav.bt_directions": "الإرشادات",
-  "nav.bt_car_sub": "سماعات السيارة"
+  "nav.bt_car_sub": "سماعات السيارة",
+  "nav.resuming": "متابعة مسارك إلى {name}"
  },
  "fr": {
   "common.back": "Retour",
@@ -3316,7 +3322,8 @@
   "nav.bt_title": "Audio Bluetooth",
   "nav.bt_more": "Rechercher de nouveaux appareils",
   "nav.bt_directions": "Guidage",
-  "nav.bt_car_sub": "Haut-parleurs de la voiture"
+  "nav.bt_car_sub": "Haut-parleurs de la voiture",
+  "nav.resuming": "Reprise de votre itinéraire vers {name}"
  },
  "ko": {
   "common.back": "뒤로",
@@ -3784,7 +3791,8 @@
   "nav.bt_title": "블루투스 오디오",
   "nav.bt_more": "새 기기 찾기",
   "nav.bt_directions": "길 안내",
-  "nav.bt_car_sub": "차량 스피커"
+  "nav.bt_car_sub": "차량 스피커",
+  "nav.resuming": "{name}(으)로 가는 경로를 이어갑니다"
  },
  "pt": {
   "common.back": "Voltar",
@@ -4252,7 +4260,8 @@
   "nav.bt_title": "Áudio Bluetooth",
   "nav.bt_more": "Procurar novos dispositivos",
   "nav.bt_directions": "Orientações",
-  "nav.bt_car_sub": "Alto-falantes do carro"
+  "nav.bt_car_sub": "Alto-falantes do carro",
+  "nav.resuming": "Continuando sua rota para {name}"
  },
  "hi": {
   "common.back": "वापस",
@@ -4720,6 +4729,7 @@
   "nav.bt_title": "ब्लूटूथ ऑडियो",
   "nav.bt_more": "नए डिवाइस खोजें",
   "nav.bt_directions": "दिशा-निर्देश",
-  "nav.bt_car_sub": "कार के स्पीकर"
+  "nav.bt_car_sub": "कार के स्पीकर",
+  "nav.resuming": "{name} तक आपका रास्ता जारी है"
  }
 }

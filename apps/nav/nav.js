@@ -466,7 +466,7 @@ async function routeTo(dest, reason = 'new') {
   const busy = setTimeout(() => { toast(t('nav.finding_route'), 60000); $('destGo').disabled = true; }, 350);
   // Fastest / Less stops (bin/hu_route_style.py) and the cameras: the saved choice, or - rerouting - what the
   // route picked on the map was (route choices)
-  const keep = reason === 'reroute' && state.routeChoice;
+  const keep = (reason === 'reroute' || reason === 'resume') && state.routeChoice;
   const style = keep ? state.routeChoice.style : state.settings?.routeStyle === 'manual' ? 'manual' : 'fastest';
   const avoid = keep ? state.routeChoice.avoid : camsOn() ? state.settings.avoidCameras : 'off';
   const r = await api('/api/route', { json: { from, to: dest.lnglat, heading: state.speed > 3 ? state.heading : null, style, quick: reason === 'reroute', avoid } })
@@ -474,7 +474,7 @@ async function routeTo(dest, reason = 'new') {
   clearTimeout(busy); $('destGo').disabled = false;
   if (performance.now() - t0 > 350) hideToast();
   if (r.error) { toast(r.message || t('nav.no_route')); logEvent('route_fail', { reason, err: r.error }); return false; }
-  if (reason !== 'reroute') state.routeChoice = null;
+  if (reason !== 'reroute' && reason !== 'resume') state.routeChoice = null;
   return beginRoute(r, dest, reason, t0);
 }
 function beginRoute(r, dest, reason, t0) {
@@ -494,9 +494,39 @@ function beginRoute(r, dest, reason, t0) {
     { const first = spoken(r.maneuvers[0]); say(first || t('nav.route_started'), 'route_started', first ? { then: first } : {}); }
     routeNote(r);
   }
+  if (reason === 'resume') { toast(t('nav.resuming', { name: dest.name || '' }), 6000); say(t('nav.resuming', { name: dest.name || '' }), 'resuming', { name: dest.name || '' }); }
+  if (reason !== 'preview') rememberRoute(dest);
   guide();
   if (SIM) startSim();
   return true;
+}
+
+// ------------------------------------------------------------------ a route survives the power going off
+// The route in progress is kept in the settings (where to, the route choice, the destination after a gas
+// stop) and refreshed every couple of minutes while driving; arriving or End route clears it. When the head
+// unit starts again with one kept (the key turned off on the way, or the power cut), the route goes on from
+// where the car is now - unless the car is already there, or it was kept more than RESUME_HOURS ago.
+const RESUME_HOURS = 12, RESUME_AT_DEST = 150;
+function rememberRoute(dest = state.dest) {
+  if (PREVIEW || SIM || !dest) return;
+  const active = { dest: { name: dest.name || '', lnglat: dest.lnglat, sub: dest.sub || '' }, choice: state.routeChoice || null,
+                   resume: state.resumeDest ? { name: state.resumeDest.name, lnglat: state.resumeDest.lnglat } : null, at: Date.now() };
+  saveSettings({ activeRoute: active }).catch(() => {});
+}
+function forgetRoute() { if (!PREVIEW && !SIM) saveSettings({ activeRoute: null }).catch(() => {}); }
+async function resumeRoute() {
+  const a = state.settings?.activeRoute;
+  if (!a?.dest?.lnglat || !(Date.now() - (a.at || 0) < RESUME_HOURS * 3600e3)) { if (a) forgetRoute(); return; }
+  for (let i = 0; i < 90 && !state.pos; i++) await new Promise(r => setTimeout(r, 1000));     // a GPS fix (or start from the last spot)
+  if (!state.pos && state.settings?.lastPos) state.pos = state.settings.lastPos;
+  if (state.route || state.choice) return;                                                     // (something else started meanwhile)
+  if (state.pos && hav(state.pos, a.dest.lnglat) < RESUME_AT_DEST) { logEvent('route_resume', { skipped: 'there' }); forgetRoute(); return; }
+  state.routeChoice = a.choice || null; state.resumeDest = a.resume || null;
+  for (let tries = 0; tries < 4; tries++) {                                                    // (routing may still be starting up)
+    if (await routeTo(a.dest, 'resume')) { logEvent('route_resume', { mins: Math.round((Date.now() - a.at) / 60000), tries }); return; }
+    if (state.route || state.choice) return;
+    await new Promise(r => setTimeout(r, 20000));
+  }
 }
 
 // ------------------------------------------------------------------ route choices (before Go)
@@ -629,7 +659,7 @@ function startChoice() {
   state.routeChoice = { style: o.style, avoid: o.avoid || 'off' };   // reroutes keep to it
   logEvent('route_choice_start', { pick: o.labels.join('+'), of: c.opts.length });
   const ok = beginRoute(o, c.dest, 'new', c.t0);
-  if (ok) state.resumeDest = c.keep;
+  if (ok) { state.resumeDest = c.keep; rememberRoute(c.dest); }      // (kept with the route choice and any after-stop destination)
   return ok;
 }
 function cancelChoices() {
@@ -669,6 +699,7 @@ async function toggleStyle() {
 
 function endRoute(arrived = false) {
   logEvent('route_end', { arrived });
+  forgetRoute();
   state.route = null; state.dest = null; state.destMarker?.remove(); state.destMarker = null; state.routeChoice = null;
   refreshRoute(); clearInterval(state.simTimer);
   document.body.classList.remove('navigating'); $('guide').classList.add('hidden');
@@ -1326,7 +1357,7 @@ async function main() {
       if (PREVIEW) { state.follow = false; const k = +(params.get('progress') || 0.3); const { p, i } = pointAlong(state.route.shape, state.route.cum, state.route.cum.at(-1) * k);
         state.pos = p; state.heading = bearing(state.route.shape[i], state.route.shape[i + 1]); state.progress = i; guide(); refreshRoute(); resetMarkers();
         state.map.jumpTo({ center: p, bearing: state.heading, pitch: 55, zoom: +(params.get('zoom') || 16), padding: { left: 340, top: 60, right: 80, bottom: 0 } }); }
-    }
+    } else if (!PREVIEW && !SIM) resumeRoute();        // a route that was going when the power went off
     settled.then(() => {
       document.body.dataset.ready = '1';
       if (!PREVIEW && !SIM) say('', 'greet');
@@ -1337,7 +1368,10 @@ async function main() {
   // frame-rate sampling, so test drives show whether the Pi keeps up with a given skin
   let frames = 0; state.map.on('render', () => frames++);
   setInterval(() => { if (frames) logEvent('fps', { fps: Math.round(frames / 30), theme: state.theme.id, nav: !!state.route, view: state.view }); frames = 0; }, 30000);
-  setInterval(() => { if (state.pos && !SIM) saveSettings({ lastPos: state.pos }).catch(() => {}); }, 120000);
+  setInterval(() => {
+    if (state.pos && !SIM) saveSettings({ lastPos: state.pos }).catch(() => {});
+    if (state.route && state.dest) rememberRoute();      // (still on the way: the kept route stays fresh)
+  }, 120000);
   setInterval(async () => {
     const st = await api('/api/status').catch(() => null); if (!st) return;
     state.night = !!st.night; applyNight();
