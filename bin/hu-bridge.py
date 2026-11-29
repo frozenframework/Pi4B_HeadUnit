@@ -1192,7 +1192,7 @@ places = Places(USER_DIR)
 # ---------------------------------------------------------------- contacts' addresses (phone over Bluetooth)
 import hu_contacts, hu_addr as _hu_addr
 contacts = hu_contacts.Contacts(USER_DIR / "contacts", SEARCH_DB, bus=hu_contacts.Bus(C("BUSCTL", "busctl")), log=log,
-                                lookup=_hu_addr.lookup)
+                                lookup=_hu_addr.lookup, zips=lambda: ZIPS.zips)
 _contacts_importing = threading.Event(); _contacts_report = []
 _contacts_in_places = {}                     # phone -> the contacts update its starred contacts were checked against
 def contacts_to_places():
@@ -1200,9 +1200,10 @@ def contacts_to_places():
     whose address changed on the phone is replaced with the phone's. Nothing else goes into Places:
     the phone's contacts are listed in the Address book."""
     for d in contacts.saved():
-        if _contacts_in_places.get(d["address"]) == d["updated"]: continue
+        stamp = (d["updated"], d.get("placed"))             # (placed again with new search data counts too)
+        if _contacts_in_places.get(d["address"]) == stamp: continue
         n = places.update_contacts(d["address"], d["contacts"])
-        _contacts_in_places[d["address"]] = d["updated"]
+        _contacts_in_places[d["address"]] = stamp
         if n: usage("fav_contacts_updated", n=n); log.info("contacts: %d starred contact(s) moved to the phone's new address", n)
 
 async def contacts_watch():
@@ -1214,6 +1215,8 @@ async def contacts_watch():
     while True:
         try:
             await loop.run_in_executor(None, contacts.tick)
+            if await loop.run_in_executor(None, contacts.relocate):      # new search data: placed again
+                usage("contacts_relocated")
             await loop.run_in_executor(None, contacts_to_places)
         except Exception as e: log.warning("contacts: %s", e)
         await asyncio.sleep(float(C("CONTACTS_EVERY", "20")))

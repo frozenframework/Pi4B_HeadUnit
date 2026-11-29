@@ -286,9 +286,10 @@ class ObexLink:
 def _slug(addr): return re.sub(r"[^0-9a-f]", "", addr.lower())
 
 class Contacts:
-    def __init__(self, store_dir, search_db, bus=None, log=None, lookup=None):
+    def __init__(self, store_dir, search_db, bus=None, log=None, lookup=None, zips=None):
         self.dir = Path(store_dir); self.db = Path(search_db); self.bus = bus or Bus(); self.log = log
         self.lookup = lookup                                  # hu_addr.lookup (offline address search)
+        self.zips = zips or (lambda: None)                    # ZIP code centres (search data without an areas table)
         self.state = {}                                       # address -> {state, error, next_try, tries, seen_connected}
         self.connected = []; self.lock = threading.Lock()
         self.progress = {}                                    # address -> {phase, done, total, phone, ...} (Settings shows a bar)
@@ -362,22 +363,28 @@ class Contacts:
         idx = mine[0] if mine else self._hudiy_numbers()[1]
         return sum(1 for names in idx.values() if len(names) > 1)
 
-    # where an address is, with the offline search
+    # where an address is, with the offline search - nothing leaves the head unit
+    TOWN_RADIUS = {"address_approx": 30_000, "street_only": 15_000}
     def locate(self, a, cache):
+        """The contact's house (kind "address": the number is in the search data), else a spot estimated
+        between its neighbours ("address_approx"), else their street ("street_only": search data with no
+        house numbers there - most of the US data). An estimate or a street must be in the contact's town
+        / ZIP, not a same-named street somewhere else."""
         key = address_text(a)
         if key in cache: return cache[key]
         hit = None
         if self.lookup and self.db.exists() and re.match(r"^\s*\d", a["street"]):
+            import hu_addr
             con = sqlite3.connect(f"file:{self.db}?mode=ro", uri=True)
             try:
-                r = self.lookup(con, key, None, 1)
-                if r and r[0]["kind"] != "address" and a["city"]:
-                    # only an estimate or the street: it must be in the contact's town, not a same-named
-                    # street somewhere else (the map data may not cover their town at all)
-                    import hu_addr
+                zips = self.zips()
+                r = self.lookup(con, key, None, 1, zips=zips)
+                if not r:                                     # no house numbers here: the street itself
+                    r = hu_addr.streets_by_name(con, key, None, zips=zips)[:1]
+                if r and r[0]["kind"] != "address":
                     want = hu_addr.STATE_CODES.get(a["state"].lower(), hu_addr.DEFAULT_STATE)
-                    town = hu_addr.city_centre(con, hu_addr.norm_city(a["city"]).split(), want)
-                    if not town or hu_addr._dist(town, (r[0]["lon"], r[0]["lat"])) > 30_000: r = []
+                    town = hu_addr.find_area(con, hu_addr.norm_city(a["city"]).split(), re.sub(r"\D", "", a["zip"])[:5], want, zips=zips)
+                    if not town or hu_addr._dist(town, (r[0]["lon"], r[0]["lat"])) > self.TOWN_RADIUS.get(r[0]["kind"], 15_000): r = []
                 if r: hit = {"lon": r[0]["lon"], "lat": r[0]["lat"], "kind": r[0]["kind"]}
             except Exception as e:
                 if self.log: self.log.warning("contacts: finding an address: %s", e)
@@ -385,6 +392,28 @@ class Contacts:
                 con.close()
         cache[key] = hit
         return hit
+
+    def place(self, contacts, cache):
+        """Every address of these contacts located (in place)."""
+        for c in contacts:
+            for a in c["addresses"]:
+                for k in ("lon", "lat", "found"): a.pop(k, None)
+                hit = self.locate(a, cache)
+                if hit: a.update(lon=hit["lon"], lat=hit["lat"], found=hit["kind"])
+
+    def relocate(self):
+        """New search data (house numbers added on the Mac, a map update): the saved contacts are placed
+        again with it - no need to wait for the phone to share them again. Returns how many phones."""
+        if not self.db.exists(): return 0
+        dbm = self.db.stat().st_mtime; n = 0
+        for d in self.saved():
+            if d.get("search_db") == dbm: continue
+            cache = {}
+            self.place(d["contacts"], cache)
+            d.update(search_db=dbm, places=cache, placed=time.time()); self._save(d); n += 1
+            self._info("contacts: %s placed again with new search data: %d on the map", d.get("phone"),
+                       sum(1 for c in d["contacts"] for a in c["addresses"] if "lon" in a))
+        return n
 
     def _progress(self, dev, phase, done=0, total=0, **kw):
         p = self.progress.get(dev["address"], {})
