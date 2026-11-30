@@ -1487,13 +1487,42 @@ async def maps_update_status(request):
 # ---------------------------------------------------------------- region & language, developer tools
 SYSTEM_HELPER = "/opt/headunit/bin/hu-system.sh"
 
-def run_helper(*args, timeout=180):
-    """Run the root helper through sudo (allowed in /etc/sudoers.d/headunit). Returns its JSON."""
+def run_helper(*args, timeout=180, input=None):
+    """Run the root helper through sudo (allowed in /etc/sudoers.d/headunit). Returns its JSON. `input`
+    goes in on stdin (a Wi-Fi password: never an argument, sudo logs those)."""
     try:
-        r = subprocess.run(["sudo", "-n", SYSTEM_HELPER, *args], capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(["sudo", "-n", SYSTEM_HELPER, *args], capture_output=True, text=True, timeout=timeout, input=input)
         return json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {"ok": False, "error": (r.stderr.strip() or "no answer")[-160:]}
     except Exception as e:
         return {"ok": False, "error": str(e)[:160]}
+
+# ---------------------------------------------------------------- Settings > Developer > Wi-Fi
+_wifi = {"busy": None, "last": None}
+async def wifi_api(request):
+    """GET: connected to what (?scan=1: and the networks around). POST {op: connect, ssid, password,
+    hidden} / {op: forget, name}. Passwords go to the helper on stdin and are never logged."""
+    loop = asyncio.get_running_loop()
+    if request.method == "GET":
+        st = await loop.run_in_executor(None, lambda: run_helper("wifi", "status", timeout=20))
+        out = {"status": st, "busy": _wifi["busy"], "last": _wifi["last"]}
+        if request.query.get("scan") == "1":
+            out.update(await loop.run_in_executor(None, lambda: run_helper("wifi", "scan", timeout=60)))
+        return web.json_response(out)
+    body = await request.json(); op = body.get("op")
+    if _wifi["busy"]: return web.json_response({"ok": False, "error": "busy"})
+    if op == "connect":
+        ssid = str(body.get("ssid") or "")[:64]
+        req = json.dumps({"ssid": ssid, "password": str(body.get("password") or ""), "hidden": bool(body.get("hidden"))})
+        _wifi.update(busy="connecting", last=None)
+        try: r = await loop.run_in_executor(None, lambda: run_helper("wifi", "connect", timeout=120, input=req))
+        finally: _wifi["busy"] = None
+        _wifi["last"] = {"ssid": ssid, "ok": bool(r.get("ok")), "error": r.get("error"), "at": time.time()}
+        usage("wifi_connect", ok=bool(r.get("ok")), error=r.get("error"))
+        return web.json_response({k: v for k, v in r.items() if k != "detail"} | ({"detail": r["detail"]} if r.get("detail") and "psk" not in r["detail"].lower() else {}))
+    if op == "forget":
+        r = await loop.run_in_executor(None, lambda: run_helper("wifi", "forget", str(body.get("name") or "")[:64], timeout=30))
+        usage("wifi_forget", ok=bool(r.get("ok"))); return web.json_response(r)
+    return web.json_response({"ok": False, "error": "bad_request"}, status=400)
 
 def countries():
     out = []
@@ -1892,6 +1921,7 @@ def make_app():
     app.router.add_route("*", "/api/contacts", contacts_api)
     app.router.add_route("*", "/api/bt-speaker", bt_speaker_api)
     app.router.add_get("/api/audio/mics", mics_api)
+    app.router.add_route("*", "/api/wifi", wifi_api)
     app.router.add_route("*", "/api/boot", boot_api)
     app.router.add_route("*", "/api/diag", diag_api)
     app.router.add_get("/api/diag/{name}", diag_api)

@@ -92,6 +92,9 @@
     <p class="muted small" data-i18n="set.updates_help">Updates download in the background whenever the head unit is on Wi-Fi (your home network or your phone's hotspot). Only updates signed with your release key are accepted. A downloaded update installs at the next key-on, before the screen starts; if it doesn't start properly, the head unit goes back to the previous version by itself.</p>
   </section>
   <section id="dev" class="page hidden">
+    <div class="opt"><div><b data-i18n="set.wifi">Wi-Fi</b><div class="sub" data-i18n="set.wifi_sub">Connect the head unit to a network (home Wi-Fi, the phone's hotspot) for updates and map downloads.</div><div id="wifiInfo" class="sub"></div></div>
+      <button id="wifiScan" class="primary" data-log="wifi_scan" data-i18n="set.wifi_scan">Find networks</button></div>
+    <div id="wifiList"></div>
     <div class="opt"><div><b data-i18n="set.terminal">Terminal</b><div class="sub" data-i18n="set.terminal_sub">A Linux terminal on top of Hudiy. Close it to come back. Ctrl+Alt+T also opens one.</div></div>
       <div class="row"><button id="oskBtn" class="ghost" data-log="dev_keyboard" data-i18n="set.osk">Keyboard</button><button id="termBtn" class="primary" data-log="dev_terminal" data-i18n="set.open_terminal">Open terminal</button></div></div>
     <div class="opt"><div><b data-i18n="set.ssh">SSH login over Wi-Fi</b><div class="sub" data-i18n="set.ssh_sub">Log in from a computer on the same network</div></div><button id="sshBtn" class="sw" data-log="dev_ssh"></button></div>
@@ -123,6 +126,14 @@
   <div id="ttTarget"></div>
   <div id="ttHint"></div>
   <div id="ttResult" class="panel hidden"><div id="ttText"></div><div class="row"><button id="ttReset" class="ghost" data-i18n="set.touch_reset">Reset touch</button><button id="ttAgain" class="ghost" data-i18n="set.touch_again">Test again</button><button id="ttFix" class="primary" data-i18n="set.touch_fix">Fix it</button><button id="ttClose" class="ghost" data-i18n="common.close">Close</button></div></div>
+</section>
+<!-- Wi-Fi password (or a hidden network's name): its own keyboard, the page has no other -->
+<section id="wifiPw" class="hidden">
+  <div class="wpHead row"><b id="wpTitle"></b><span id="wpHint" class="muted"></span>
+    <button id="wpShow" class="ghost" data-log="wifi_show_pw"></button><button id="wpCancel" class="ghost" data-log="wifi_cancel" data-i18n="common.cancel">Cancel</button>
+    <button id="wpGo" class="primary" data-log="wifi_connect" data-i18n="set.wifi_connect">Connect</button></div>
+  <div id="wpField"></div>
+  <div id="wpKbd"></div>
 </section>
 <script type="module" src="theme.js"></script>
 </body></html>

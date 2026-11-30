@@ -155,3 +155,25 @@ main { overscroll-behavior: contain; padding-bottom: 28px; scroll-padding-bottom
 
 /* Settings > Sound: "Your devices" / "Found nearby" */
 .grouphead { margin: 14px 2px 2px; font-size: 15px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); opacity: .85; }
+
+/* Settings > Developer > Wi-Fi: the networks list and the password keyboard */
+.wifiNet .sub .lock { opacity: .8; }
+.bars { display: inline-flex; gap: 2px; align-items: flex-end; height: 16px; margin-right: 6px; vertical-align: -2px; }
+.bars i { display: block; width: 4px; background: color-mix(in srgb, var(--text) 25%, transparent); border-radius: 1px; }
+.bars i.on { background: var(--accent); }
+#wifiPw { position: fixed; inset: 0; z-index: 90; background: var(--bg); display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
+#wifiPw.hidden { display: none; }
+.wpHead { gap: 12px; align-items: center; }
+.wpHead b { font-size: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
+.wpHead #wpHint { flex: 1; font-size: 15px; }
+.wpHead button { height: 52px; min-width: 120px; font-size: 19px; }
+#wpField { min-height: 48px; padding: 8px 14px; font-size: 26px; font-family: ui-monospace, monospace; border-radius: 10px;
+  border: 2px solid var(--accent); background: color-mix(in srgb, var(--panel) 90%, transparent); overflow: hidden; white-space: pre; }
+#wpField::after { content: "|"; color: var(--accent); animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+#wpKbd { flex: 1; display: grid; grid-template-rows: repeat(5, 1fr); gap: 6px; min-height: 0; }
+#wpKbd .krow { display: flex; gap: 6px; }
+#wpKbd button { flex: 1; min-width: 0; min-height: 0; padding: 0; font-size: 24px; font-weight: 700; }
+#wpKbd button.wide { flex: 1.8; font-size: 18px; }
+#wpKbd button.wider { flex: 5; font-size: 18px; }
+#wpKbd button.on { border-color: var(--accent); color: var(--accent); }

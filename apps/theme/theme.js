@@ -44,7 +44,7 @@ function page(id) {
   requestAnimationFrame(() => mainCue?.());
   document.querySelectorAll('[data-page]').forEach(b => b.classList.toggle('on', b.dataset.page === id));
   ({ maps, about, display, updates, region, dev, sound })[id]?.();
-  if (id === 'dev') { contactsInfo(); gpsInfo(); touchInfo(); }
+  if (id === 'dev') { contactsInfo(); gpsInfo(); touchInfo(); wifiInfo(); }
 }
 // Day and night skins: with the switch on, the cards pick the skin for the selected slot (day or night);
 // the bridge changes skins at sunrise and sunset (bin/hu_sun.py), using the GPS position.
@@ -485,7 +485,86 @@ function progressBars(box, list) {
     box.appendChild(d);
   }
 }
+// ---- Developer > Wi-Fi (bin/hu_wifi.py through the root helper): connected to what, the networks around,
+// connect with a password typed on the page's own keyboard (the head unit has no other), forget one
+let wifiNets = [], wifiBusy = false;
+const bars = (sig) => `<span class="bars">${[25, 50, 70, 85].map((v, i) => `<i class="${sig >= v ? 'on' : ''}" style="height:${5 + i * 3.5}px"></i>`).join('')}</span>`;
+async function wifiInfo(scan = false) {
+  const r = await api('/api/wifi' + (scan ? '?scan=1' : '')).catch(() => null); if (!r) return;
+  const st = r.status || {};
+  $('wifiInfo').innerHTML = esc(r.busy ? t('set.wifi_connecting', { ssid: wifiPending || '' })
+    : st.ok === false ? t('set.wifi_unavailable')
+    : !st.device ? t('set.wifi_no_device')
+    : st.ssid ? t('set.wifi_connected', { ssid: st.ssid, ip: st.ip || '…' })
+    : t('set.wifi_not_connected'));
+  if (scan) {
+    wifiNets = r.networks || [];
+    const rows = wifiNets.map((n, i) => `<div class="opt wifiNet"><div><b>${esc(n.ssid)}</b><div class="sub">${bars(n.signal)}${esc(
+        [n.in_use ? t('set.wifi_in_use') : n.saved ? t('set.wifi_saved') : '', n.enterprise ? t('set.wifi_enterprise') : n.secure ? '🔒 ' + n.security : t('set.wifi_open')].filter(Boolean).join(' · '))}</div></div>
+      <div class="row">${n.saved ? `<button class="ghost" data-wf="forget" data-i="${i}">${esc(t('set.wifi_forget'))}</button>` : ''}
+      ${n.in_use || n.enterprise ? '' : `<button class="primary" data-wf="connect" data-i="${i}">${esc(t('set.wifi_connect'))}</button>`}</div></div>`);
+    rows.push(`<div class="opt"><div><b>${esc(t('set.wifi_other'))}</b><div class="sub">${esc(t('set.wifi_other_sub'))}</div></div><button class="ghost" data-wf="hidden">${esc(t('set.wifi_type_name'))}</button></div>`);
+    $('wifiList').innerHTML = rows.join('');
+    $('wifiList').querySelectorAll('[data-wf]').forEach(b => b.onclick = () => wifiAction(b.dataset.wf, wifiNets[+b.dataset.i]));
+  }
+}
+let wifiPending = '';
+async function wifiAction(op, n) {
+  if (wifiBusy) return;
+  if (op === 'forget') { const r = await api('/api/wifi', { json: { op: 'forget', name: n.name || n.ssid } }).catch(() => null); toast(t(r?.ok ? 'set.wifi_forgotten' : 'set.wifi_failed', { ssid: n.ssid }), 3500); return wifiInfo(true); }
+  if (op === 'hidden') return wifiKeyboard({ title: t('set.wifi_other'), hint: t('set.wifi_name_hint'), go: t('set.wifi_next'), plain: true },
+    (ssid) => ssid && wifiKeyboard({ title: ssid, hint: t('set.wifi_pw_hint'), go: t('set.wifi_connect'), allowEmpty: true }, (pw) => wifiConnect(ssid, pw, true)));
+  if (n.saved || !n.secure) return wifiConnect(n.ssid, '');
+  wifiKeyboard({ title: n.ssid, hint: t('set.wifi_pw_hint'), go: t('set.wifi_connect') }, (pw) => wifiConnect(n.ssid, pw));
+}
+async function wifiConnect(ssid, password, hidden = false) {
+  wifiBusy = true; wifiPending = ssid; $('wifiScan').disabled = true;
+  $('wifiInfo').textContent = t('set.wifi_connecting', { ssid });
+  const r = await api('/api/wifi', { json: { op: 'connect', ssid, password, hidden } }).catch(() => ({ ok: false, error: 'failed' }));
+  wifiBusy = false; wifiPending = ''; $('wifiScan').disabled = false;
+  toast(r.ok ? t('set.wifi_ok', { ssid }) : t('set.wifi_failed', { ssid }) + ' ' + t(WIFI_ERR[r.error] || 'set.wifi_err_failed'), r.ok ? 3500 : 7000);
+  wifiInfo(true);
+}
+const WIFI_ERR = { bad_password: 'set.wifi_err_password_len', need_password: 'set.wifi_err_need_password', not_found: 'set.wifi_err_not_found',
+                   enterprise: 'set.wifi_err_enterprise', no_wifi: 'set.wifi_no_device', busy: 'set.wifi_err_busy' };
+// the keyboard: letters (Shift), numbers and the symbols passwords use
+function wifiKeyboard(o, done) {
+  let text = '', shift = false, sym = false, show = !!o.plain;
+  const panel = $('wifiPw'), field = $('wpField'), kbd = $('wpKbd');
+  $('wpTitle').textContent = o.title; $('wpHint').textContent = o.hint || ''; $('wpGo').textContent = o.go;
+  const paintField = () => { field.textContent = show ? text : '•'.repeat(text.length); $('wpShow').textContent = t(show ? 'set.wifi_hide' : 'set.wifi_show');
+    $('wpGo').disabled = !text && !o.allowEmpty; };
+  const rows = () => sym ? ['1234567890', '!@#$%^&*()', "-_=+[]{};:", `'"\\|,.<>/?`, '`~€£'] :
+    ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm', '-_.@'].map(r => shift ? r.toUpperCase() : r);
+  const paint = () => {
+    kbd.innerHTML = '';
+    rows().forEach((r, ri) => {
+      const row = document.createElement('div'); row.className = 'krow';
+      if (ri === 3 && !sym) row.appendChild(key('⇧', () => { shift = !shift; paint(); }, 'wide' + (shift ? ' on' : '')));
+      for (const ch of [...r]) row.appendChild(key(ch, () => { text += ch; if (shift && !sym) { shift = false; paint(); } paintField(); }));
+      if (ri === 0) row.appendChild(key('⌫', () => { text = text.slice(0, -1); paintField(); }, 'wide'));
+      if (ri === 4) { row.appendChild(key(sym ? 'abc' : '?123', () => { sym = !sym; paint(); }, 'wide')); row.appendChild(key(t('nav.space'), () => { text += ' '; paintField(); }, 'wider')); }
+      kbd.appendChild(row);
+    });
+  };
+  function key(label, fn, cls = '') { const b = document.createElement('button'); b.textContent = label; b.className = cls; b.onpointerdown = (e) => { e.preventDefault(); fn(); }; return b; }
+  const close = () => { panel.classList.add('hidden'); document.removeEventListener('keydown', onKey); text = ''; };
+  const onKey = (e) => {                                  // (a USB keyboard works too)
+    if (e.key === 'Enter') { e.preventDefault(); $('wpGo').click(); }
+    else if (e.key === 'Escape') close();
+    else if (e.key === 'Backspace') { text = text.slice(0, -1); paintField(); }
+    else if (e.key.length === 1) { text += e.key; paintField(); }
+  };
+  $('wpShow').onclick = () => { show = !show; paintField(); };
+  $('wpCancel').onclick = close;
+  $('wpGo').onclick = () => { const v = text; close(); done(v); };
+  document.addEventListener('keydown', onKey);
+  panel.classList.remove('hidden'); paint(); paintField();
+}
+
 function wireDev() {
+  $('wifiScan').onclick = async () => { $('wifiScan').disabled = true; $('wifiScan').textContent = t('set.wifi_scanning'); await wifiInfo(true);
+    $('wifiScan').disabled = false; $('wifiScan').textContent = t('set.wifi_scan'); };
   $('termBtn').onclick = async () => { const r = await api('/api/dev/terminal', { json: {} }); if (!r.ok) toast(r.error || '?', 4000); };
   $('oskBtn').onclick = async () => { const r = await api('/api/dev/keyboard', { json: {} }); if (!r.ok) toast(t('set.osk_failed'), 4000); };
   $('sshBtn').onclick = async () => { if (await setSystem({ ssh: !SYS?.ssh })) dev(); };

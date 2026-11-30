@@ -9,6 +9,9 @@
 #   hu-system.sh ssh on|off
 #   hu-system.sh rotate 0|90|180|270     screen rotation, kept (DISPLAY_ROTATE, or MONITOR_ROTATE for a desk monitor)
 #   hu-system.sh touch a,b,c,d,e,f|reset touch calibration from the touch test (DISPLAY_TOUCH_MATRIX), kept
+#   hu-system.sh wifi status|scan        Wi-Fi: connected to what / the networks around (bin/hu_wifi.py)
+#   hu-system.sh wifi connect            {"ssid", "password", "hidden"} as JSON on stdin (never an argument)
+#   hu-system.sh wifi forget NAME        a saved Wi-Fi network
 set -euo pipefail
 export LC_ALL=C
 locale_for() {   # language code -> glibc locale (as listed in /usr/share/i18n/SUPPORTED)
@@ -83,5 +86,14 @@ r = c.crypt(b"headunit", sys.argv[1].encode()); sys.exit(0 if r and r.decode() =
     else bad "use six numbers a,b,c,d,e,f or reset"; fi
     /opt/headunit/setup.sh --yes --set "DISPLAY_TOUCH_MATRIX=$v" --only 20-display >/dev/null 2>&1 || bad "the screen setup didn't finish"
     echo '{"ok": true}';;
+  wifi)
+    # Settings > Developer > Wi-Fi. The password only ever comes in on stdin: arguments are logged by sudo.
+    case "${2:-}" in
+      status|scan) exec python3 /opt/headunit/bin/hu_wifi.py "$2";;
+      connect) exec python3 /opt/headunit/bin/hu_wifi.py connect;;
+      forget) n=${3:-}; { [ -n "$n" ] && [ ${#n} -le 64 ]; } || bad "use a saved network's name"
+              exec python3 /opt/headunit/bin/hu_wifi.py forget "$n";;
+      *) bad "use status, scan, connect or forget";;
+    esac;;
   *) bad "unknown command";;
 esac
