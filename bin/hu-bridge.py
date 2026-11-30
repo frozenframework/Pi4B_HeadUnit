@@ -17,6 +17,8 @@ It listens on 127.0.0.1 only: nothing on the Wi-Fi network can reach it.
 import asyncio, json, os, re, shutil, signal, sqlite3, subprocess, sys, time, logging, math, threading
 from pathlib import Path
 from aiohttp import web
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hu_safe                          # (files that survive the power going off mid-write)
 
 log = logging.getLogger("hu-bridge")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -99,11 +101,8 @@ def read_json(p, default):
 
 def write_json(p, data):
     """Written whole or not at all, also if the power goes off right then (the route in progress lives
-    in settings.json): a temp file, flushed to the SD card, then renamed over the old one."""
-    p = Path(p); tmp = p.with_suffix(p.suffix + ".tmp")
-    with open(tmp, "w") as f:
-        f.write(json.dumps(data, indent=1)); f.flush(); os.fsync(f.fileno())
-    tmp.replace(p)
+    in settings.json): bin/hu_safe.py (a temp file flushed to the SD card, renamed over the old one)."""
+    hu_safe.write_atomic(p, json.dumps(data, indent=1))
 
 def settings():
     s = dict(DEFAULT_SETTINGS); s.update(read_json(USER_DIR / "settings.json", {}))
@@ -116,6 +115,7 @@ def usage(event, **fields):
     path = LOG_DIR / (time.strftime("%Y-%m-%d") + ".jsonl")
     with _log_lock, open(path, "a") as f:
         f.write(json.dumps(rec) + "\n")
+    hu_safe.sync_soon(path)                 # on the SD card within 2 s (a key-off can cut the power any time)
 
 # ---------------------------------------------------------------- GPS (gpsd)
 GPSD_PORT = int(C("GPSD_PORT", "2947"))
@@ -1892,6 +1892,7 @@ async def hudiy_action_api(request):
 async def on_stop(app):
     await radio.stop()
     router.stop()
+    hu_safe.flush()
 
 def make_app():
     app = web.Application(middlewares=[nocache], client_max_size=2 * 1024 * 1024)

@@ -311,7 +311,7 @@ class Contacts:
         self.dir.mkdir(parents=True, exist_ok=True); os.chmod(self.dir, 0o700)
         f = self._file(data["address"]); tmp = f.with_suffix(".tmp")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as fh: json.dump(data, fh)
+        with os.fdopen(fd, "w") as fh: json.dump(data, fh); fh.flush(); os.fsync(fh.fileno())
         os.replace(tmp, f)
     def forget(self, address=None):
         n = 0

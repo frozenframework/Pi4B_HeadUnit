@@ -25,6 +25,7 @@ CarPlay / Android Auto's night look all change together, without restarting Hudi
 """
 import json, os, sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import hu_safe     # (bin/hu_safe.py)
 
 HOME = Path.home()
 CFG = HOME / ".hudiy" / "share" / "config" / "main_configuration.json"
@@ -91,7 +92,7 @@ def apply_config(p):
     if not CFG.exists(): return False
     data = json.loads(CFG.read_text())
     orig = CFG.with_name(CFG.name + ".hu-orig")
-    if not orig.exists(): orig.write_text(CFG.read_text())
+    if not orig.exists(): hu_safe.write_atomic(orig, CFG.read_text())
     def walk(o, parent=""):
         if isinstance(o, dict):
             if "darkThemeEnabled" in o: o["darkThemeEnabled"] = p["darkMode"]
@@ -110,7 +111,7 @@ def apply_config(p):
     walk(data)
     after = json.dumps(data, indent=4)
     if json.loads(before) == data: return False          # already right: no write (quicker start, less SD wear)
-    tmp = CFG.with_suffix(".tmp"); tmp.write_text(after); tmp.replace(CFG)
+    hu_safe.write_atomic(CFG, after)                     # (whole or not at all: a key-off can cut the power)
     return True
 
 def apply_live(p):

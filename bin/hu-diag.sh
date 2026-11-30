@@ -229,7 +229,12 @@ if [ "${1:-}" != "--bundle" ]; then                       # ---- the boot report
   OUT=$B/diag.txt
   sleep "${1:-90}"     # let the desktop and Hudiy start (or fail) first
   renice -n 15 $$ >/dev/null 2>&1; ionice -c 3 -p $$ >/dev/null 2>&1   # and never slow the screens down
-  report 2>&1 | redact > "$OUT.tmp"; mv "$OUT.tmp" "$OUT"; sync
+  # The boot partition is FAT (the Pi's start-up files live there) and a key-off can cut the power at any
+  # moment: the report is put together off the card (a minute or two), then copied over in one go
+  # (a fraction of a second), flushed, renamed and flushed again.
+  R=$(mktemp "${XDG_RUNTIME_DIR:-/run}/hu-diag.XXXXXX" 2>/dev/null || mktemp)
+  report 2>&1 | redact > "$R"
+  cp "$R" "$OUT.tmp" && sync -f "$OUT.tmp" 2>/dev/null; mv "$OUT.tmp" "$OUT"; sync; rm -f "$R"
   exit 0
 fi
 
@@ -269,7 +274,9 @@ tar -C "$T" -czf "$DIAG/$NAME.tar.gz.part" "$NAME" && mv "$DIAG/$NAME.tar.gz.par
 chown -R "$U:$U" "$DIAG" 2>/dev/null
 ls -1t "$DIAG"/headunit-diag-*.tar.gz 2>/dev/null | tail -n +11 | xargs -r rm -f      # keep the newest 10
 if [ -d "$B" ]; then                                                                 # and 3 on the SD card
-  mkdir -p "$B/diag" && cp "$DIAG/$NAME.tar.gz" "$B/diag/" 2>/dev/null
+  mkdir -p "$B/diag" && cp "$DIAG/$NAME.tar.gz" "$B/diag/$NAME.part" 2>/dev/null && sync \
+    && mv "$B/diag/$NAME.part" "$B/diag/$NAME.tar.gz"                                # (FAT: whole files only)
+  rm -f "$B"/diag/*.part 2>/dev/null
   ls -1t "$B"/diag/headunit-diag-*.tar.gz 2>/dev/null | tail -n +4 | xargs -r rm -f
 fi
 sync

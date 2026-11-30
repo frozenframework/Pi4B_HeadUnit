@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 nav = (ROOT / "apps/nav/nav.js").read_text()
 bridge = (ROOT / "bin/hu-bridge.py").read_text()
 
-assert '"activeRoute": None' in bridge and "os.fsync(f.fileno())" in bridge.split("def write_json", 1)[1].split("def ", 1)[0]
+assert '"activeRoute": None' in bridge and "hu_safe.write_atomic" in bridge.split("def write_json", 1)[1].split("def ", 1)[0]
 assert re.search(r"function endRoute\(arrived = false\) \{\n  logEvent\('route_end', \{ arrived \}\);\n  forgetRoute\(\);", nav), "arriving / End route clears it"
 assert "if (state.route && state.dest) rememberRoute();" in nav and "rememberRoute(c.dest)" in nav and "if (reason !== 'preview') rememberRoute(dest);" in nav
 assert "else if (!PREVIEW && !SIM) resumeRoute();" in nav and "(reason === 'reroute' || reason === 'resume') && state.routeChoice" in nav

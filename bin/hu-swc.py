@@ -13,6 +13,7 @@ Wiring: each key wire -> MCP3008 CHn and a 1 kOhm pull-up to 3.3 V; wheel-contro
 """
 import json, os, sys, time, logging
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import hu_safe     # (bin/hu_safe.py)
 
 MAP_FILE = Path(os.environ.get("HU_SWC_MAP", "/etc/headunit/swc.json"))
 BUTTONS = [  # name, prompt, default Hudiy action
@@ -116,7 +117,7 @@ def learn(read, channels):
             print("  skipped")
     mapping = {"idle": idle, "buttons": buttons, "tolerance": 0.035, "learned": time.strftime("%Y-%m-%d %H:%M")}
     MAP_FILE.parent.mkdir(parents=True, exist_ok=True)
-    MAP_FILE.write_text(json.dumps(mapping, indent=1))
+    hu_safe.write_atomic(MAP_FILE, json.dumps(mapping, indent=1))
     print(f"\nSaved {len(buttons)} buttons to {MAP_FILE}. Start it with: sudo systemctl restart headunit-swc")
 
 def main():

@@ -12,7 +12,7 @@ import importlib.util, sys, time
 from pathlib import Path
 
 BIN = Path(__file__).resolve().parent
-sys.path.insert(0, str(BIN))
+sys.path.insert(0, str(BIN)); import hu_safe     # (bin/hu_safe.py)
 
 def load(name, file):
     spec = importlib.util.spec_from_file_location(name, BIN / file); m = importlib.util.module_from_spec(spec)
@@ -30,7 +30,7 @@ def touch_follows_screen(drm=Path("/sys/class/drm"), rc=Path.home() / ".config/l
     connected = sorted(p.name.split("-", 1)[1] for p in drm.glob("card*-HDMI-A-*")
                        if (p / "status").exists() and (p / "status").read_text().strip() == "connected")
     if len(connected) != 1 or connected[0] == m.group(1): return None
-    rc.write_text(text.replace(f'mapToOutput="{m.group(1)}"', f'mapToOutput="{connected[0]}"'))
+    hu_safe.write_atomic(rc, text.replace(f'mapToOutput="{m.group(1)}"', f'mapToOutput="{connected[0]}"'))
     subprocess.run(["labwc", "--reconfigure"], capture_output=True, timeout=10)
     return connected[0]
 

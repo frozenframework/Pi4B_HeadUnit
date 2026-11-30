@@ -15,7 +15,8 @@ done
 # Keep the system log small (fewer SD-card writes, faster boots)
 install -d /etc/systemd/journald.conf.d
 # ...but kept across starts (the diagnostics bundle includes the start before - a drive that went wrong)
-printf '[Journal]\nStorage=persistent\nSystemMaxUse=64M\nRuntimeMaxUse=24M\n' > /etc/systemd/journald.conf.d/headunit.conf
+# (flushed to the card every 15 s, not every 5 minutes: a key-off can cut the power - setup.d/23-power-safe.sh)
+printf '[Journal]\nStorage=persistent\nSystemMaxUse=64M\nRuntimeMaxUse=24M\nSyncIntervalSec=15s\n' > /etc/systemd/journald.conf.d/headunit.conf
 install -d -m 2755 -g systemd-journal /var/log/journal 2>/dev/null || install -d /var/log/journal
 say "lighter system: printing, modem and daily apt/man-db jobs off; system log capped at 64 MB"
 

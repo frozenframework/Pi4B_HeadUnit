@@ -3,6 +3,8 @@
 Android Auto's GPS source to gpsd. Keeps a one-time backup of each file it touches (*.hu-orig)."""
 import json, shutil
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import hu_safe     # (bin/hu_safe.py)
 
 CFG = Path.home() / ".hudiy" / "share" / "config"
 # Hudiy opens the apps straight from the head-unit bridge (an http:// address, like Hudiy's own web widgets).
@@ -36,7 +38,7 @@ def load(name, default):
     return json.loads(p.read_text())
 
 def save(name, data):
-    (CFG / name).write_text(json.dumps(data, indent=4))
+    hu_safe.write_atomic(CFG / name, json.dumps(data, indent=4))   # (whole or not at all: a key-off can cut the power)
 
 apps = load("applications.json", {"applications": []})
 apps["applications"] = [a for a in apps.get("applications", []) if not a.get("action", "").startswith("hu_")]

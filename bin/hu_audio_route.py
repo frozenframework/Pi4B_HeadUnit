@@ -27,6 +27,7 @@ few percent of the Pi's CPU for nothing most of the time.)
 """
 import hashlib, json, os, re, subprocess, threading, time
 from pathlib import Path
+import hu_safe                                  # (bin/hu_safe.py)
 
 ALL = "hu_all"
 SPEECH = re.compile(r"speech|guidance|navigation|navi\b|assistant|siri|voice ?command|alert", re.I)
@@ -189,7 +190,7 @@ class Router:
         if name is None: self.run(["pw-metadata", "-n", "default", "-d", str(node_id), "target.object"], capture_output=True, timeout=10)
         else: self.run(["pw-metadata", "-n", "default", str(node_id), "target.object", name], capture_output=True, timeout=10)
     def _save(self):
-        try: self.state_file.write_text(json.dumps(self.state))
+        try: hu_safe.write_atomic(self.state_file, json.dumps(self.state))
         except OSError: pass
 
     # -------------------------------------------------------------- the helper (hu_all)
@@ -200,7 +201,7 @@ class Router:
         path = self.conf_dir / "pw-hu-all.conf"
         if self.helper is None and not self.helper_conf:                  # one left from a bridge that didn't stop cleanly
             self.run(["pkill", "-f", f"pipewire -c {path}"], capture_output=True, timeout=10)
-        path.write_text(text)
+        hu_safe.write_atomic(path, text)
         self.helper = self.popen(["pipewire", "-c", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.helper_conf = text; self.log("audio: everyone's output on" + (f" (+ car: {car})" if car else ""))
         return True
@@ -280,7 +281,7 @@ class Router:
         try:
             if p.read_text() == text: return False
         except OSError: pass
-        p.write_text(text); return True
+        hu_safe.write_atomic(p, text); return True
 
     def stop(self):
         self._helper_down()

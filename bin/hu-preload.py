@@ -23,6 +23,7 @@ means an ordinary start.
 """
 import ctypes, glob, json, mmap, os, sys, time
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import hu_safe     # (bin/hu_safe.py)
 
 LIST = Path(os.environ.get("HU_PRELOAD_LIST", "/var/lib/headunit/preload.json"))
 STATUS = Path(os.environ.get("HU_PRELOAD_STATUS", "/run/headunit-preload.json"))
@@ -144,8 +145,8 @@ def learn(home=None, quiet=True):
     old = read_list()
     data = {"version": version(), "learned": int(time.time()), "bytes": total, "boots": old.get("boots", 0) if old.get("version") == version() else 0,
             "files": files}
-    tmp = LIST.with_suffix(".tmp"); tmp.parent.mkdir(parents=True, exist_ok=True)
-    tmp.write_text(json.dumps(data, separators=(",", ":"))); os.replace(tmp, LIST)
+    LIST.parent.mkdir(parents=True, exist_ok=True)
+    hu_safe.write_atomic(LIST, json.dumps(data, separators=(",", ":")))
     if not quiet: print(f"learned {len(files)} files, {total / 2**20:.0f} MB to read ahead next start")
     return data
 
@@ -205,7 +206,7 @@ def service():
         status.update(mb=round(done / 2**20), files=n, s=round(uptime() - t0, 1))
     if data.get("files"):                                    # count this start (kept even if learning below fails)
         data["boots"] = data.get("boots", 0) + 1
-        try: LIST.write_text(json.dumps(data, separators=(",", ":")))
+        try: hu_safe.write_atomic(LIST, json.dumps(data, separators=(",", ":")))
         except OSError: pass
     write_status(**status)
     # learn once the map is on screen (or, when it never comes up, a few minutes in)
