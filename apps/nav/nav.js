@@ -325,10 +325,31 @@ function startGps() {
     const f = JSON.parse(e.data);
     state.gps = f;
     if (!(f.mode >= 2) || f.lat == null) { $('speed').textContent = '--'; return; }
+    if (!fixGood(f)) return;
     onFix([f.lon, f.lat], f.track, f.speed || 0);
   };
   // no receiver at all a little after start: say so once, instead of a map that quietly waits
   setTimeout(() => { if (!state.pos && ['no_receiver', 'no_gpsd'].includes(state.gps?.state)) toast(gpsWaiting(), 6000); }, 25000);
+}
+// A receiver's first fixes after a cold start can be hundreds of metres out (few satellites, 2D): the arrow
+// would start on the wrong street and the first route from there. Fixes gpsd rates worse than POOR_FIX
+// metres (eph) are skipped for up to POOR_WAIT s after the first one, and right after good ones (one bad
+// fix mid-drive); after that a poor fix is still better than none. The first usable fix is logged with how
+// long it took, how good it was and how far from the last parked spot (distances only, no positions).
+const POOR_FIX = 100, POOR_WAIT = 20000;
+const gpsStart = { first: 0, good: 0, logged: false };
+function fixGood(f) {
+  const now = performance.now(), poor = f.eph != null && f.eph > POOR_FIX;
+  if (!gpsStart.first) gpsStart.first = now;
+  if (poor && (now - gpsStart.first < POOR_WAIT || now - gpsStart.good < 15000)) return false;
+  if (!poor) gpsStart.good = now;
+  if (!gpsStart.logged) {
+    gpsStart.logged = true;
+    const last = state.settings?.lastPos;
+    logEvent('gps_first_fix', { s: Math.round(now / 1000), eph: f.eph == null ? null : Math.round(f.eph), mode: f.mode, used: state.gps?.used ?? null,
+      waited_s: Math.round((now - gpsStart.first) / 1000), from_last_m: last ? Math.round(hav(last, [f.lon, f.lat]) / 10) * 10 : null });
+  }
+  return true;
 }
 // why there's no position yet (bin/hu-bridge.py GPS.info)
 function gpsWaiting(g = state.gps) {
@@ -343,7 +364,7 @@ function onFix(p, track, speed) {
   const shown = smoothNow(now);                     // where the arrow is drawn this instant (before this fix)
   state.pos = p; state.speed = speed;
   if (track != null && speed > 1.5) state.heading = track;
-  else if (prev && hav(prev, p) > 4) state.heading = bearing(prev, p);
+  else if (prev && hav(prev, p) > (speed > 1.5 ? 4 : 12)) state.heading = bearing(prev, p);   // (parked: GPS wander isn't a direction)
   newFix(p, state.heading, speed, now, shown);
   const mph = state.units === 'imperial' ? speed * 2.23694 : speed * 3.6;
   $('speed').textContent = Math.round(mph);
@@ -479,7 +500,7 @@ async function routeTo(dest, reason = 'new') {
 }
 function beginRoute(r, dest, reason, t0) {
   state.route = { ...r, cum: cumulative(r.shape) };
-  state.dest = dest; state.progress = 0; state.offCount = 0; state.spoken.clear(); state.prepIdx = null;
+  state.dest = dest; state.progress = 0; state.offCount = 0; state.wrongWay = 0; state.spoken.clear(); state.prepIdx = null;
   refreshRoute(); resetMarkers();
   document.body.classList.add('navigating'); $('guide').classList.remove('hidden'); $('destSheet').classList.add('hidden');
   logEvent('route_ok', { reason, ms: Math.round(performance.now() - t0), miles: +(r.summary.length).toFixed(1) });
@@ -709,6 +730,18 @@ function endRoute(arrived = false) {
   if (state.pos) camera();
 }
 
+// Off the route: a new one. Working it out takes a fraction of a second; the wait is in being sure the car
+// really left the route (one GPS fix can jump). Sure sooner when the car is also heading away from the road
+// it should be on (a missed turn: 2 fixes instead of 3) or is far off; driving the route the wrong way (a
+// U-turn) counts too. Called once per GPS fix with the distance to the route and that road's direction.
+function offRoute(d, seg) {
+  const away = state.speed > 5 ? Math.abs(angleDiff(state.heading, seg)) : 0;
+  state.offCount = state.speed > 2 && (d > 45 || (d > 20 && away > 60)) ? state.offCount + 1 : 0;
+  state.wrongWay = state.speed > 5 && d <= 20 && away > 135 ? (state.wrongWay || 0) + 1 : 0;
+  const need = d > 80 || (d > 20 && away > 60) ? 2 : 3;
+  if (state.offCount < need && state.wrongWay < 5) return null;
+  return { d: Math.round(d), away: Math.round(away), fixes: Math.max(state.offCount, state.wrongWay), wrong_way: state.wrongWay >= 5 };
+}
 function guide() {
   const rt = state.route; if (!rt) return;
   const p = state.pos || rt.shape[0];
@@ -722,10 +755,11 @@ function guide() {
   const along = rt.cum[best.i] + best.t * (rt.cum[best.i + 1] - rt.cum[best.i] || 0);
   const total = rt.cum[rt.cum.length - 1];
   const remaining = Math.max(0, total - along);
-  // off-route check (needs 3 bad fixes in a row so a GPS jump doesn't trigger it)
-  if (best.d > 45 && state.speed > 2) state.offCount++; else state.offCount = 0;
-  if (state.offCount >= 3 && Date.now() - state.lastReroute > 12000) {
-    state.lastReroute = Date.now(); state.offCount = 0;
+  const seg = rt.shape[best.i + 1] ? bearing(rt.shape[best.i], rt.shape[best.i + 1]) : state.heading;
+  const why = offRoute(best.d, seg);
+  if (why && Date.now() - state.lastReroute > 8000) {
+    logEvent('reroute_why', why);
+    state.lastReroute = Date.now(); state.offCount = 0; state.wrongWay = 0;
     toast(t('nav.rerouting')); say(t('nav.rerouting'), 'rerouting'); routeTo(state.dest, 'reroute'); return;
   }
   if (remaining < 25) { endRoute(true); return; }

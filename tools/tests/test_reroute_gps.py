@@ -1,0 +1,48 @@
+"""Rerouting sooner and a better GPS start (apps/nav/nav.js): a missed turn is caught on the 2nd fix
+instead of the 3rd, far off too, driving the route the wrong way (a U-turn) counts, one jumpy fix doesn't;
+a cold start's first fixes rated worse than 100 m are skipped for up to 20 s (and one bad fix right after
+good ones), and the first usable fix is logged (distances only)."""
+import json, re, shutil, subprocess, sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[2]
+nav = (ROOT / "apps/nav/nav.js").read_text()
+assert "const why = offRoute(best.d, seg);" in nav and "Date.now() - state.lastReroute > 8000" in nav and "if (!fixGood(f)) return;" in nav
+assert "state.offCount = 0; state.wrongWay = 0;" in nav
+print("1) the guide asks offRoute() once per fix; the map skips the fixes fixGood() turns down")
+if not shutil.which("node"):
+    print("2) skipped (needs node)"); print("reroute / gps: all tests passed"); sys.exit(0)
+grab = lambda pat: re.search(pat, nav, re.S).group(1)
+js = grab(r"(const R = .*?\nfunction bearing\(.*?\n}\n)") + grab(r"(function angleDiff\(.*?\n)") + grab(r"(function offRoute\(.*?\n}\n)") \
+   + grab(r"(const POOR_FIX = .*?\nfunction fixGood\(.*?\n}\n)") + r"""
+let clock = 0; const performance = { now: () => clock };
+const logged = []; const logEvent = (e, f) => logged.push([e, f]);
+const state = { speed: 0, heading: 0, offCount: 0, wrongWay: 0, settings: { lastPos: [-95.45, 30.3] }, gps: { used: 7 } };
+const out = {};
+const run = (d, heading, speed, n) => { state.heading = heading; state.speed = speed; let r = null, i = 0; for (; i < n && !r; i++) r = offRoute(d, 0); return r ? i : null; };
+out.missedTurn = run(30, 90, 15, 5);        // 30 m off, heading 90 degrees from the road: 2nd fix
+state.offCount = 0; out.drift = run(50, 10, 15, 5);        // 50 m off but along the road (a parallel frontage road?): 3rd fix
+state.offCount = 0; out.far = run(120, 0, 15, 5);          // far off: 2nd fix
+state.offCount = 0; out.jitter = run(30, 10, 15, 5);       // 30 m off along the road: GPS error, not off the route
+state.offCount = 0; out.uturn = run(5, 180, 10, 8);        // on the road, the wrong way: 5th fix
+state.offCount = 0; state.wrongWay = 0; out.slow = run(60, 90, 1, 5);   // walking pace / parked: never
+state.offCount = 0;
+state.heading = 0; state.speed = 15; offRoute(100, 0); offRoute(5, 0); out.oneJump = offRoute(100, 0);   // one jumpy fix, back, jumpy again
+// GPS start
+const fix = (eph) => ({ mode: 2, eph, lon: -95.451, lat: 30.3 });
+out.g = [];
+clock = 1000; out.g.push(fixGood(fix(400)));               // first fixes: poor, skipped
+clock = 9000; out.g.push(fixGood(fix(250)));
+clock = 12000; out.g.push(fixGood(fix(30)));               // a good one: used
+clock = 15000; out.g.push(fixGood(fix(300)));              // one bad fix right after good ones: skipped
+clock = 40000; out.g.push(fixGood(fix(300)));              // long after: better than nothing
+out.log = logged;
+console.log(JSON.stringify(out));
+"""
+o = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
+assert o["missedTurn"] == 2 and o["drift"] == 3 and o["far"] == 2 and o["jitter"] is None and o["uturn"] == 5 and o["slow"] is None, o
+assert o["oneJump"] is None, o
+assert o["g"] == [False, False, True, False, True], o["g"]
+assert len(o["log"]) == 1 and o["log"][0][0] == "gps_first_fix", o["log"]
+f = o["log"][0][1]; assert f["eph"] == 30 and f["waited_s"] == 11 and f["from_last_m"] == 100 and "lat" not in json.dumps(f), f
+print("2) a missed turn on the 2nd fix, far off on the 2nd, a U-turn on the 5th; GPS jitter and walking pace never; a poor cold-start fix skipped")
+print("reroute / gps: all tests passed")

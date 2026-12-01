@@ -250,6 +250,10 @@ journalctl -b --no-pager -o short-monotonic _UID="$UID_" -n 3000 2>&1 | redact >
 if journalctl -b -1 -n 1 --no-pager >/dev/null 2>&1; then          # the start before (a drive that went wrong)
   journalctl -b -1 --no-pager -o short-monotonic -n 4000 2>&1 | redact > "$W/logs/journal-previous-start.txt"
 fi
+for n in 2 3; do                     # and the two before that (the drive, then a quick start at the destination)
+  journalctl -b -$n -n 1 --no-pager >/dev/null 2>&1 || break
+  journalctl -b -$n --no-pager -o short-monotonic -n 4000 2>&1 | redact > "$W/logs/journal-start-$n-before.txt"
+done
 journalctl -u 'headunit-*' --no-pager --since "-7 days" -n 1500 2>&1 | redact > "$W/logs/headunit-services-7-days.txt"
 for f in /var/log/headunit-setup.log /var/log/lightdm/lightdm.log "$B/firstboot.log"; do
   [ -f "$f" ] && tail -n 1500 "$f" | redact > "$W/logs/$(basename "$f")"
