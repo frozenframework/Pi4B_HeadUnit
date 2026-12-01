@@ -568,6 +568,15 @@ function wireDev() {
   $('termBtn').onclick = async () => { const r = await api('/api/dev/terminal', { json: {} }); if (!r.ok) toast(r.error || '?', 4000); };
   $('oskBtn').onclick = async () => { const r = await api('/api/dev/keyboard', { json: {} }); if (!r.ok) toast(t('set.osk_failed'), 4000); };
   $('sshBtn').onclick = async () => { if (await setSystem({ ssh: !SYS?.ssh })) dev(); };
+  // Restart: a second tap within 4 s confirms (no restart from a stray touch while driving)
+  let armed = null; const rb = $('rebootBtn');
+  const disarm = () => { clearTimeout(armed); armed = null; rb.textContent = t('set.reboot_btn'); rb.classList.remove('primary'); rb.classList.add('ghost'); };
+  rb.onclick = async () => {
+    if (!armed) { rb.textContent = t('set.reboot_confirm'); rb.classList.replace('ghost', 'primary'); armed = setTimeout(disarm, 4000); return; }
+    clearTimeout(armed); rb.disabled = true; rb.textContent = t('set.reboot_busy');
+    const r = await api('/api/dev/reboot', { json: {} }).catch(() => ({ ok: false }));
+    if (!r.ok) { rb.disabled = false; disarm(); toast(t('set.reboot_failed'), 5000); }
+  };
 }
 
 // Search radius (bin/hu_search.py): how far a name search looks (it starts at 5 miles and widens to this)

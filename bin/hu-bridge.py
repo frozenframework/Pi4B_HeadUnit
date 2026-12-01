@@ -1663,6 +1663,10 @@ async def dev_api(request):
         r = subprocess.run(["busctl", "call", "--user", "sm.puri.OSK0", "/sm/puri/OSK0", "sm.puri.OSK0", "SetVisible", "b", "true"],
                            env=session_env(), capture_output=True, text=True, timeout=5)
         return web.json_response({"ok": r.returncode == 0, "error": r.stderr.strip()[-160:]})
+    if action == "reboot":     # Settings > Developer > Restart: the usage log and settings flushed first
+        usage("dev_reboot"); hu_safe.flush()
+        r = await asyncio.get_running_loop().run_in_executor(None, lambda: run_helper("reboot", timeout=30))
+        return web.json_response({"ok": bool(r.get("ok")), "error": r.get("error")})
     return web.json_response({"ok": False, "error": "unknown action"}, status=404)
 
 # ---------------------------------------------------------------- software updates (bin/hu-update.py)

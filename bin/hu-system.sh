@@ -12,6 +12,7 @@
 #   hu-system.sh wifi status|scan        Wi-Fi: connected to what / the networks around (bin/hu_wifi.py)
 #   hu-system.sh wifi connect            {"ssid", "password", "hidden"} as JSON on stdin (never an argument)
 #   hu-system.sh wifi forget NAME        a saved Wi-Fi network
+#   hu-system.sh reboot                  restart the head unit (Settings > Developer > Restart)
 set -euo pipefail
 export LC_ALL=C
 locale_for() {   # language code -> glibc locale (as listed in /usr/share/i18n/SUPPORTED)
@@ -95,5 +96,7 @@ r = c.crypt(b"headunit", sys.argv[1].encode()); sys.exit(0 if r and r.decode() =
               exec python3 /opt/headunit/bin/hu_wifi.py forget "$n";;
       *) bad "use status, scan, connect or forget";;
     esac;;
+  reboot)
+    sync; systemctl reboot --no-block && echo '{"ok": true}' || bad "the restart didn't start";;
   *) bad "unknown command";;
 esac
