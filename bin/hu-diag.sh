@@ -144,6 +144,12 @@ for f in sorted(pathlib.Path(sys.argv[1]).glob("*.json")):
     print(f"{d.get('phone')}: {d.get('count')} contacts with an address, {adr} addresses, {onmap} on the map, updated {time.ctime(d.get('updated', 0))}")
 PY
   sec "audio"; asuser wpctl status 2>&1 | head -60
+  # real-time priority (setup.d/40-audio.sh): without it Bluetooth sound stutters when the Pi is busy
+  for pid in $(pgrep -u "$U" -x pipewire) $(pgrep -u "$U" -x wireplumber); do
+    echo "-- $(ps -o comm= -p "$pid") $pid: $(ps -L -o rtprio=,cls=,comm= -p "$pid" 2>/dev/null | awk '$2=="FF"||$2=="RR"{print $3" "$2" "$1}' | sort -u | tr '\n' ' ' | sed 's/ $//')" \
+         "(limit $(grep -i 'max realtime priority' /proc/$pid/limits 2>/dev/null | awk '{print $4}'))"
+  done
+  echo "-- rtkit: $(systemctl is-active rtkit-daemon 2>/dev/null || true); Bluetooth audio xruns this start: $(journalctl -b --no-pager _UID="$UID_" 2>/dev/null | grep -ciE 'xrun|underrun|out of buffers' || true)"
   echo "-- where sound goes (Settings > Sound): $(head -c 300 "$H/.config/headunit/audio-route.json" 2>/dev/null)"
   asuser pw-dump > /tmp/hu-pw.json 2>/dev/null
   python3 - /tmp/hu-pw.json <<'PY' 2>&1 | head -30

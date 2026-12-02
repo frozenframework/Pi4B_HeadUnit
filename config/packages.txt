@@ -29,6 +29,7 @@ python3-jeepney
 rtl-sdr
 ddcutil
 libspa-0.2-bluetooth
+rtkit
 i2c-tools
 python3-gi
 python3-gi-cairo

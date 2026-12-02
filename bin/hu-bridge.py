@@ -1331,8 +1331,11 @@ async def low_delay_changed(on):
 async def bt_speaker_watch():
     """Every few seconds: the sound where Settings says (audio_apply); and the saved headphones /
     speakers reconnected (Reconnect by itself): soon after start, then every BT_RETRY_S seconds for the
-    first 5 minutes and every 2 minutes after. Not one you tapped Disconnect on, until it's connected
-    from Settings again or the head unit restarts."""
+    first 5 minutes and every 2 minutes up to BT_RETRY_FOR seconds after start. Not one you tapped
+    Disconnect on, until it's connected from Settings again or the head unit restarts.
+    Never while one of them is connected: looking for one that's off (the speaker left at home) keeps the
+    Bluetooth radio calling out for about 5 s each time, and the headphones that are playing stutter for
+    it - music and the directions alike. The quick menu / Settings still connect one by hand."""
     loop = asyncio.get_running_loop()
     await map_up(float(C("BT_START_WAIT", "30")))
     if AUDIO_ROUTE:
@@ -1355,11 +1358,14 @@ async def bt_speaker_watch():
             log.warning("audio: %s", e)
         every = float(C("BT_RETRY_S", "30")) if time.monotonic() - started < 300 else 120
         s = settings()
-        if shutil.which(C("BUSCTL", "busctl")) and s.get("btSpeakerAuto", True) and not _bt["busy"] and time.monotonic() - last_try >= every:
+        if shutil.which(C("BUSCTL", "busctl")) and s.get("btSpeakerAuto", True) and not _bt["busy"] and time.monotonic() - last_try >= every \
+                and time.monotonic() - started < float(C("BT_RETRY_FOR", "900")):          # (after that: by hand)
             last_try = time.monotonic()
             try:
                 devs = {d["address"]: d for d in await loop.run_in_executor(None, speakers.devices, True)}
-                for a in [d["address"] for d in bt_saved(s)]:
+                saved = [d["address"] for d in bt_saved(s)]
+                if any(devs.get(a, {}).get("connected") for a in saved): continue          # one is playing: leave the radio to it
+                for a in saved:
                     d = devs.get(a)
                     if not d or d["connected"] or a in _bt["user_off"] or _bt["busy"]: continue
                     _bt.update(busy="reconnecting", name=d["name"])
