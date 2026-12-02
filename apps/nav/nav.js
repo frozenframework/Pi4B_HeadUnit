@@ -14,7 +14,7 @@ if (PREVIEW || params.has('clean') || params.has('norail')) document.documentEle
 
 const state = {
   settings: null, theme: null, map: null, pos: null, heading: 0, speed: 0, follow: true,
-  route: null, dest: null, progress: 0, offCount: 0, lastReroute: 0, spoken: new Set(), favorites: [],
+  route: null, dest: null, progress: 0, offCount: 0, lastReroute: 0, reroutes: [], rerouting: false, driftUntil: 0, saidReroute: 0, trail: [], spoken: new Set(), favorites: [],
   units: 'imperial', simTimer: null,
 };
 
@@ -361,6 +361,8 @@ function gpsWaiting(g = state.gps) {
 
 function onFix(p, track, speed) {
   const prev = state.pos, now = performance.now();
+  state.trail.push([p[0], p[1], Date.now() / 1000, state.gps?.eph ?? null]);           // (the last 20 s, for rerouteCheck; never saved)
+  while (state.trail.length && Date.now() / 1000 - state.trail[0][2] > TRAIL_S) state.trail.shift();
   const shown = smoothNow(now);                     // where the arrow is drawn this instant (before this fix)
   state.pos = p; state.speed = speed;
   if (track != null && speed > 1.5) state.heading = track;
@@ -480,8 +482,8 @@ async function toggleView() {
 }
 
 // ------------------------------------------------------------------ routing + guidance
-async function routeTo(dest, reason = 'new') {
-  const from = state.pos || state.map.getCenter().toArray();
+async function routeTo(dest, reason = 'new', at = null) {
+  const from = at?.from || state.pos || state.map.getCenter().toArray();   // (a reroute: the matched spot on the road, rerouteCheck)
   const t0 = performance.now();
   // the Go button answers at once; "Finding route" only shows if it takes a moment (first route after start-up)
   const busy = setTimeout(() => { toast(t('nav.finding_route'), 60000); $('destGo').disabled = true; }, 350);
@@ -490,7 +492,7 @@ async function routeTo(dest, reason = 'new') {
   const keep = (reason === 'reroute' || reason === 'resume') && state.routeChoice;
   const style = keep ? state.routeChoice.style : state.settings?.routeStyle === 'manual' ? 'manual' : 'fastest';
   const avoid = keep ? state.routeChoice.avoid : camsOn() ? state.settings.avoidCameras : 'off';
-  const r = await api('/api/route', { json: { from, to: dest.lnglat, heading: state.speed > 3 ? state.heading : null, style, quick: reason === 'reroute', avoid } })
+  const r = await api('/api/route', { json: { from, to: dest.lnglat, heading: at?.heading ?? (state.speed > 3 ? state.heading : null), heading_tolerance: at?.heading != null ? 30 : null, style, quick: reason === 'reroute', avoid } })
     .catch(() => ({ error: 'route_failed' }));
   clearTimeout(busy); $('destGo').disabled = false;
   if (performance.now() - t0 > 350) hideToast();
@@ -742,6 +744,44 @@ function offRoute(d, seg) {
   if (state.offCount < need && state.wrongWay < 5) return null;
   return { d: Math.round(d), away: Math.round(away), fixes: Math.max(state.offCount, state.wrongWay), wrong_way: state.wrongWay >= 5 };
 }
+// Before rerouting: which road is the car really on? (bin/hu_match.py, from the last ~20 s of fixes.) A fix
+// that jumped onto the frontage road next to the highway is put back on the main lanes: still on the route
+// = GPS drift, no reroute. Off it for real: the new route starts from that matched spot, on the car's road,
+// in its direction (not from the drifted fix, which made the new route start on the frontage road - a loop).
+// Reroutes close together wait longer each time (8 s, 20 s, 40 s, 60 s), and "Rerouting" is said once a minute.
+const TRAIL_S = 20, DRIFT_OK = 25;
+function rerouteGap() {
+  const n = state.reroutes.filter(x => Date.now() - x < 120000).length;
+  return [8000, 20000, 40000, 60000][Math.min(n, 3)];
+}
+function distToRoute(p) {
+  const rt = state.route; if (!rt) return Infinity;
+  let d = Infinity;
+  for (let i = Math.max(0, state.progress - 5); i < Math.min(rt.shape.length - 1, state.progress + 120); i++)
+    d = Math.min(d, projectOnSeg(p, rt.shape[i], rt.shape[i + 1]).d);
+  return d;
+}
+async function rerouteCheck(why) {
+  state.rerouting = true;
+  try {
+    const trail = state.trail.filter(f => Date.now() / 1000 - f[2] <= TRAIL_S);
+    const m = trail.length >= 4 ? await api('/api/match', { json: { trail } }).catch(() => null) : null;
+    if (!state.route) return;
+    if (m?.ok) {
+      const dm = distToRoute(m.pos);
+      if (dm < DRIFT_OK) {                              // the car is on the route; the GPS drifted to the side
+        logEvent('reroute_skip', { d: why.d, matched_d: Math.round(dm), drift_m: Math.round(m.off_m) });
+        state.offCount = 0; state.wrongWay = 0; state.driftUntil = Date.now() + 10000; return;
+      }
+    }
+    logEvent('reroute_why', { ...why, matched: !!m?.ok, gap_s: rerouteGap() / 1000 });
+    state.lastReroute = Date.now(); state.reroutes = [...state.reroutes.filter(x => Date.now() - x < 120000), Date.now()];
+    state.offCount = 0; state.wrongWay = 0;
+    toast(t('nav.rerouting'));
+    if (Date.now() - state.saidReroute > 60000) { state.saidReroute = Date.now(); say(t('nav.rerouting'), 'rerouting'); }
+    await routeTo(state.dest, 'reroute', m?.ok ? { from: m.pos, heading: m.heading } : null);
+  } finally { state.rerouting = false; }
+}
 function guide() {
   const rt = state.route; if (!rt) return;
   const p = state.pos || rt.shape[0];
@@ -757,11 +797,7 @@ function guide() {
   const remaining = Math.max(0, total - along);
   const seg = rt.shape[best.i + 1] ? bearing(rt.shape[best.i], rt.shape[best.i + 1]) : state.heading;
   const why = offRoute(best.d, seg);
-  if (why && Date.now() - state.lastReroute > 8000) {
-    logEvent('reroute_why', why);
-    state.lastReroute = Date.now(); state.offCount = 0; state.wrongWay = 0;
-    toast(t('nav.rerouting')); say(t('nav.rerouting'), 'rerouting'); routeTo(state.dest, 'reroute'); return;
-  }
+  if (why && !state.rerouting && Date.now() - state.lastReroute > rerouteGap() && Date.now() > state.driftUntil) { rerouteCheck(why); return; }
   if (remaining < 25) { endRoute(true); return; }
   const idx = rt.maneuvers.findIndex((m, k) => k > 0 && rt.cum[m.begin] > along + 3);
   const next = rt.maneuvers[idx] || rt.maneuvers[rt.maneuvers.length - 1];
@@ -1193,7 +1229,13 @@ function closeSheets() { document.querySelectorAll('.sheet, #chooser').forEach(s
 // keeps running underneath. Music and radio stay loaded once opened (playback runs on the head unit
 // either way); Settings starts fresh each time and its Back to map button closes it.
 const APPS = { music: '../music/index.html', radio: '../radio/index.html', settings: '../theme/index.html?embedded=1' };
-const BT_ICON = '<svg class="icon" viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4.5" height="7" rx="1.5"/><rect x="16.5" y="14" width="4.5" height="7" rx="1.5"/></svg>';   // headphones
+const SOUND_ICON = '<svg class="icon" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>';   // speaker
+const MIX = [   // the mixer's channels (bin/hu-bridge.py mixer_api)
+  { k: 'master', lbl: 'nav.mix_master', ico: SOUND_ICON },
+  { k: 'music', lbl: 'nav.mix_music', ico: '<svg class="icon" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>' },
+  { k: 'narrator', lbl: 'nav.mix_narrator', ico: '<svg class="icon" viewBox="0 0 24 24"><path d="M12 3l7 7-7 11-7-11z"/><circle cx="12" cy="10" r="2.5"/></svg>' },
+  { k: 'calls', lbl: 'nav.mix_calls', ico: '<svg class="icon" viewBox="0 0 24 24"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1z"/></svg>' },
+];
 const RAIL_ICONS = {
   map: '<svg class="icon" viewBox="0 0 24 24"><path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>',
   music: '<svg class="icon" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>',
@@ -1237,20 +1279,55 @@ function setupRail() {
     b.querySelector('.ico').innerHTML = RAIL_ICONS[b.dataset.appBtn];
     b.onclick = () => openApp(b.dataset.appBtn);
   });
-  $('btRail').querySelector('.ico').innerHTML = BT_ICON; $('btRail').onclick = openBtQuick;
+  $('btRail').querySelector('.ico').innerHTML = SOUND_ICON; $('btRail').onclick = openBtQuick;
+  setupMixer();
   $('btQuickMore').onclick = () => openApp('settings', '&page=sound');
 }
 const openSettings = () => openApp('settings');
 
-// Bluetooth audio from the rail (over the map or any app): the headphones / speakers connected before,
-// each one tap to connect or disconnect, and who hears the directions. New ones: Settings > Sound.
+// Sound from the rail (over the map or any app): the mixer - Master (the head unit's volume, the same as
+// Hudiy's volume buttons), Music, Narrator (the map's and CarPlay's spoken directions), Calls - and the
+// Bluetooth headphones / speakers connected before, each one tap to connect or disconnect, and who hears
+// the directions. New ones: Settings > Sound.
+const mix = { v: {}, dragging: null, sendAt: 0, timer: null };
+function setupMixer() {
+  $('mixer').innerHTML = MIX.map(c => `<div class="ch ${c.k}" data-k="${c.k}"><span class="chIco">${c.ico}</span><span class="val"></span>
+    <div class="fader" role="slider" aria-label="${esc(t(c.lbl))}" aria-valuemin="0" aria-valuemax="100"><div class="fill"></div><div class="knob"></div></div>
+    <span class="lbl">${esc(t(c.lbl))}</span></div>`).join('');
+  $('mixer').querySelectorAll('.ch').forEach(ch => {
+    const k = ch.dataset.k, f = ch.querySelector('.fader');
+    const at = (e) => { const r = f.getBoundingClientRect(); return Math.round(Math.max(0, Math.min(1, (r.bottom - e.clientY) / r.height)) * 100); };
+    f.onpointerdown = (e) => { f.setPointerCapture(e.pointerId); mix.dragging = k; mixSet(k, at(e)); };
+    f.onpointermove = (e) => { if (mix.dragging === k) mixSet(k, at(e)); };
+    f.onpointerup = f.onpointercancel = (e) => { if (mix.dragging !== k) return; mix.dragging = null; mixSet(k, at(e), true); };
+  });
+}
+function mixPaint(k) {
+  const ch = $('mixer').querySelector(`.ch[data-k="${k}"]`); if (!ch) return;
+  const v = mix.v[k]; ch.classList.toggle('off', v == null);
+  ch.querySelector('.val').textContent = v == null ? '–' : `${v}`;
+  ch.querySelector('.fill').style.height = `${v ?? 0}%`; ch.querySelector('.knob').style.bottom = `${v ?? 0}%`;
+  ch.querySelector('.fader').setAttribute('aria-valuenow', v ?? 0);
+}
+function mixSet(k, v, final = false) {                // the fader moves at once; the head unit hears it ~8 times a second
+  mix.v[k] = v; mixPaint(k);
+  const send = () => { mix.sendAt = performance.now(); api('/api/mixer', { json: { key: k, value: mix.v[k], final } }).catch(() => {}); };
+  clearTimeout(mix.timer);
+  if (final || performance.now() - mix.sendAt > 120) send(); else mix.timer = setTimeout(send, 120);
+  if (final) logEvent('mixer', { k, v });
+}
+async function mixerPaint() {
+  if (mix.dragging) return;
+  const r = await api('/api/mixer').catch(() => null); if (!r || mix.dragging) return;
+  for (const c of MIX) { mix.v[c.k] = r[c.k] ?? null; mixPaint(c.k); }
+}
 let btQuickTimer = null;
 function openBtQuick() {
   const p = $('btQuick');
   if (!p.classList.contains('hidden')) { closeSheets(); return; }
-  closeSheets(); p.classList.remove('hidden'); $('btRail').classList.add('on'); btQuickPaint();
+  closeSheets(); p.classList.remove('hidden'); $('btRail').classList.add('on'); btQuickPaint(); mixerPaint();
   clearInterval(btQuickTimer);
-  btQuickTimer = setInterval(() => { if (p.classList.contains('hidden')) { clearInterval(btQuickTimer); $('btRail').classList.remove('on'); } else btQuickPaint(); }, 1500);
+  btQuickTimer = setInterval(() => { if (p.classList.contains('hidden')) { clearInterval(btQuickTimer); $('btRail').classList.remove('on'); } else { btQuickPaint(); mixerPaint(); } }, 1500);
 }
 async function btQuickPaint() {
   const r = await api('/api/bt-speaker').catch(() => null); if (!r) return;

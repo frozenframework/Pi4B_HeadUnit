@@ -515,7 +515,13 @@
   "set.call_screen": "During a call",
   "set.call_screen_sub": "The caller in a small bubble on the map (Answer, End; tap it for the keypad), or Hudiy's call screen over everything.",
   "set.call_bubble": "Bubble on the map",
-  "set.call_full": "Full call screen"
+  "set.call_full": "Full call screen",
+  "nav.app_sound": "Sound",
+  "nav.sound_title": "Sound",
+  "nav.mix_master": "Master",
+  "nav.mix_music": "Music",
+  "nav.mix_narrator": "Narrator",
+  "nav.mix_calls": "Calls"
  },
  "es": {
   "common.back": "Atrás",
@@ -1032,7 +1038,13 @@
   "set.call_screen": "Durante una llamada",
   "set.call_screen_sub": "Quien llama en una burbuja pequeña en el mapa (Contestar, Colgar; tóquela para el teclado), o la pantalla de llamada de Hudiy sobre todo.",
   "set.call_bubble": "Burbuja en el mapa",
-  "set.call_full": "Pantalla de llamada completa"
+  "set.call_full": "Pantalla de llamada completa",
+  "nav.app_sound": "Sonido",
+  "nav.sound_title": "Sonido",
+  "nav.mix_master": "General",
+  "nav.mix_music": "Música",
+  "nav.mix_narrator": "Narrador",
+  "nav.mix_calls": "Llamadas"
  },
  "zh": {
   "common.back": "返回",
@@ -1570,7 +1582,13 @@
   "set.call_screen": "通话期间",
   "set.call_screen_sub": "在地图上用小气泡显示来电者（接听、挂断；点按可打开拨号键盘），或用 Hudiy 的通话界面覆盖全屏。",
   "set.call_bubble": "地图上的气泡",
-  "set.call_full": "全屏通话界面"
+  "set.call_full": "全屏通话界面",
+  "nav.app_sound": "声音",
+  "nav.sound_title": "声音",
+  "nav.mix_master": "总音量",
+  "nav.mix_music": "音乐",
+  "nav.mix_narrator": "导航语音",
+  "nav.mix_calls": "通话"
  },
  "tl": {
   "common.back": "Bumalik",
@@ -2108,7 +2126,13 @@
   "set.call_screen": "Habang may tawag",
   "set.call_screen_sub": "Ang tumatawag sa maliit na bula sa mapa (Sagutin, Ibaba; pindutin para sa keypad), o ang call screen ng Hudiy sa ibabaw ng lahat.",
   "set.call_bubble": "Bula sa mapa",
-  "set.call_full": "Buong call screen"
+  "set.call_full": "Buong call screen",
+  "nav.app_sound": "Tunog",
+  "nav.sound_title": "Tunog",
+  "nav.mix_master": "Lahat",
+  "nav.mix_music": "Musika",
+  "nav.mix_narrator": "Tagapagsalaysay",
+  "nav.mix_calls": "Tawag"
  },
  "vi": {
   "common.back": "Quay lại",
@@ -2625,7 +2649,13 @@
   "set.call_screen": "Khi có cuộc gọi",
   "set.call_screen_sub": "Người gọi trong một bong bóng nhỏ trên bản đồ (Nghe, Kết thúc; chạm để mở bàn phím), hoặc màn hình cuộc gọi của Hudiy che toàn bộ.",
   "set.call_bubble": "Bong bóng trên bản đồ",
-  "set.call_full": "Màn hình cuộc gọi đầy đủ"
+  "set.call_full": "Màn hình cuộc gọi đầy đủ",
+  "nav.app_sound": "Âm thanh",
+  "nav.sound_title": "Âm thanh",
+  "nav.mix_master": "Tổng",
+  "nav.mix_music": "Nhạc",
+  "nav.mix_narrator": "Giọng dẫn đường",
+  "nav.mix_calls": "Cuộc gọi"
  },
  "ar": {
   "common.back": "رجوع",
@@ -3142,7 +3172,13 @@
   "set.call_screen": "أثناء المكالمة",
   "set.call_screen_sub": "المتصل في فقاعة صغيرة على الخريطة (رد، إنهاء؛ اضغطها للوحة الأرقام)، أو شاشة مكالمة Hudiy فوق كل شيء.",
   "set.call_bubble": "فقاعة على الخريطة",
-  "set.call_full": "شاشة المكالمة كاملة"
+  "set.call_full": "شاشة المكالمة كاملة",
+  "nav.app_sound": "الصوت",
+  "nav.sound_title": "الصوت",
+  "nav.mix_master": "الرئيسي",
+  "nav.mix_music": "الموسيقى",
+  "nav.mix_narrator": "الراوي",
+  "nav.mix_calls": "المكالمات"
  },
  "fr": {
   "common.back": "Retour",
@@ -3659,7 +3695,13 @@
   "set.call_screen": "Pendant un appel",
   "set.call_screen_sub": "L'appelant dans une petite bulle sur la carte (Répondre, Raccrocher ; touchez-la pour le clavier), ou l'écran d'appel de Hudiy par-dessus tout.",
   "set.call_bubble": "Bulle sur la carte",
-  "set.call_full": "Écran d'appel complet"
+  "set.call_full": "Écran d'appel complet",
+  "nav.app_sound": "Son",
+  "nav.sound_title": "Son",
+  "nav.mix_master": "Général",
+  "nav.mix_music": "Musique",
+  "nav.mix_narrator": "Narrateur",
+  "nav.mix_calls": "Appels"
  },
  "ko": {
   "common.back": "뒤로",
@@ -4176,7 +4218,13 @@
   "set.call_screen": "통화 중",
   "set.call_screen_sub": "지도 위 작은 원에 발신자 표시(받기, 종료; 누르면 키패드), 또는 Hudiy의 통화 화면을 전체에 표시.",
   "set.call_bubble": "지도 위 원",
-  "set.call_full": "전체 통화 화면"
+  "set.call_full": "전체 통화 화면",
+  "nav.app_sound": "사운드",
+  "nav.sound_title": "사운드",
+  "nav.mix_master": "전체",
+  "nav.mix_music": "음악",
+  "nav.mix_narrator": "안내 음성",
+  "nav.mix_calls": "통화"
  },
  "pt": {
   "common.back": "Voltar",
@@ -4693,7 +4741,13 @@
   "set.call_screen": "Durante uma chamada",
   "set.call_screen_sub": "Quem liga numa pequena bolha no mapa (Atender, Encerrar; toque nela para o teclado), ou a tela de chamada do Hudiy sobre tudo.",
   "set.call_bubble": "Bolha no mapa",
-  "set.call_full": "Tela de chamada inteira"
+  "set.call_full": "Tela de chamada inteira",
+  "nav.app_sound": "Som",
+  "nav.sound_title": "Som",
+  "nav.mix_master": "Geral",
+  "nav.mix_music": "Música",
+  "nav.mix_narrator": "Narrador",
+  "nav.mix_calls": "Chamadas"
  },
  "hi": {
   "common.back": "वापस",
@@ -5210,6 +5264,12 @@
   "set.call_screen": "कॉल के दौरान",
   "set.call_screen_sub": "कॉल करने वाला मैप पर एक छोटे गोले में (उठाएँ, समाप्त; कीपैड के लिए उसे टैप करें), या Hudiy की कॉल स्क्रीन सब के ऊपर।",
   "set.call_bubble": "मैप पर गोला",
-  "set.call_full": "पूरी कॉल स्क्रीन"
+  "set.call_full": "पूरी कॉल स्क्रीन",
+  "nav.app_sound": "ध्वनि",
+  "nav.sound_title": "ध्वनि",
+  "nav.mix_master": "मुख्य",
+  "nav.mix_music": "संगीत",
+  "nav.mix_narrator": "वाचक",
+  "nav.mix_calls": "कॉल"
  }
 }

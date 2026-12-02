@@ -231,8 +231,27 @@ body.choosing #guide, body.choosing #destSheet { display: none !important; }
 body.choosing #speedo { left: 392px; }
 
 /* Bluetooth audio quick menu (rail): next to the rail, above any app */
-#btQuick { position: fixed; left: calc(var(--rail) + 8px); top: 8px; bottom: 8px; right: auto; width: min(620px, calc(100vw - var(--rail) - 16px)); z-index: 60; }
+#btQuick { position: fixed; left: calc(var(--rail) + 8px); top: 8px; bottom: 8px; right: auto; width: min(1000px, calc(100vw - var(--rail) - 16px)); z-index: 60; }
+#soundBody { flex: 1; min-height: 0; display: flex; gap: 16px; }
+#btSide { flex: 1; min-width: 0; display: flex; flex-direction: column; border-inline-start: 1px solid color-mix(in srgb, var(--text) 14%, transparent); padding-inline-start: 14px; }
+.btHead { justify-content: space-between; align-items: center; gap: 10px; }
+.btHead b { font-size: 20px; }
+.btHead button { font-size: 16px; min-height: 46px; }
 #btQuickList { overflow-y: auto; flex: 1; }
+/* the mixer: one fader per channel, in the skin's colours */
+#mixer { display: flex; gap: 10px; padding: 2px 2px 0; }
+.ch { width: 84px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.ch .chIco svg { width: 26px; height: 26px; stroke: var(--accent); }
+.ch .val { font-size: 18px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; min-height: 22px; }
+.ch .lbl { font-size: 14px; font-weight: 700; text-align: center; line-height: 1.1; min-height: 32px; }
+.fader { position: relative; flex: 1; width: 64px; min-height: 120px; border-radius: 14px; touch-action: none; cursor: pointer;
+  background: color-mix(in srgb, var(--text) 10%, var(--panel)); border: 2px solid color-mix(in srgb, var(--text) 20%, transparent); overflow: hidden; }
+.fader .fill { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(0deg, color-mix(in srgb, var(--accent) 55%, transparent), var(--accent));
+  box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 50%, transparent); }
+.fader .knob { position: absolute; left: 6px; right: 6px; height: 8px; margin-bottom: -4px; border-radius: 4px; background: var(--text, #fff); box-shadow: 0 0 6px rgba(0,0,0,.5); }
+.ch.master .fill { background: linear-gradient(0deg, color-mix(in srgb, var(--accent2) 55%, transparent), var(--accent2)); box-shadow: 0 0 14px color-mix(in srgb, var(--accent2) 50%, transparent); }
+.ch.master .val, .ch.master .chIco svg { color: var(--accent2); stroke: var(--accent2); }
+.ch.off .fader { opacity: .45; }
 .btq { display: flex; align-items: center; gap: 12px; padding: 10px 4px; border-bottom: 1px solid color-mix(in srgb, var(--text) 12%, transparent); }
 .btq .btn { flex: 1; min-width: 0; }
 .btq b { display: block; font-size: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

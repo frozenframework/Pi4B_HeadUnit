@@ -31,6 +31,27 @@ import hu_safe                                  # (bin/hu_safe.py)
 
 ALL = "hu_all"
 SPEECH = re.compile(r"speech|guidance|navigation|navi\b|assistant|siri|voice ?command|alert", re.I)
+CALL = re.compile(r"\b(call|voice ?call|phone|telephon\w*|sco|hfp|hsp|communication)\b", re.I)
+KINDS = ("music", "narrator", "calls")
+
+def stream_kind(n, s):
+    """Which mixer channel a playing stream belongs to (the map's Sound panel): "music", "narrator"
+    (CarPlay / Android Auto's spoken directions; the map's own voice is pw-play and gets its level from
+    the bridge directly), "calls", or None for the plumbing (Hudiy's equalizer, everyone's output, the
+    map's voice)."""
+    if n["class"] != "Stream/Output/Audio": return None
+    if n["app"] == "pw-play" or n["name"] in ("pw-play", ALL) or n["name"].startswith(f"output.{ALL}"): return None
+    group = n["group"] or ""
+    text = f'{n["media"]} {n["role"]} {n["name"]} {n["app"]} {n["desc"]}'
+    if group.startswith("loopback"):                                   # a loopback: a call when it carries a Bluetooth phone's voice
+        ins = {x["id"] for x in s.nodes.values() if x["group"] == group and x["id"] != n["id"]}
+        if any(s.nodes.get(a, {}).get("name", "").startswith("bluez_input.") for a, b in s.links if b in ins) or CALL.search(text):
+            return "calls"
+        return "music"
+    if group: return None                                              # filter chains (Hudiy's equalizer)
+    if CALL.search(text): return "calls"
+    if SPEECH.search(text): return "narrator"
+    return "music"
 CODEC_DELAY = {"sbc": 0.20, "sbc_xq": 0.20, "aac": 0.25, "aptx": 0.20, "aptx_hd": 0.25, "ldac": 0.30, "lc3plus_hr": 0.15,
                "aptx_ll": 0.05, "aptx_ll_duplex": 0.05, "faststream": 0.06, "faststream_duplex": 0.06, "opus_05": 0.10}
 LOW_DELAY_CODECS = ["aptx_ll", "aptx_ll_duplex", "faststream", "faststream_duplex", "sbc", "sbc_xq"]
@@ -175,6 +196,7 @@ class Router:
         self.helper, self.helper_conf = None, None
         self.voice_target, self.lead = None, 0.0
         self.pinned, self.aimed = {}, {}        # node id -> what we set target.object to
+        self.vol_set = {}                       # stream id -> the level we set (the Sound panel's mixer)
         self.watch = None                       # a PwWatch (the bridge starts one): no pw-dump per look
         try: self.state = json.loads(self.state_file.read_text())
         except (OSError, ValueError): self.state = {}
@@ -258,6 +280,33 @@ class Router:
             out.update(everyone=bool(all_node), driver=drv, lead=self.lead)
         out["mic"] = self._mic(s, mic)
         return out
+
+    def volumes(self, levels):
+        """The Sound panel's Music / Narrator / Calls levels (0-100) on every playing stream of that kind;
+        each stream set once (and again when its level changes)."""
+        s = self.snapshot(); seen = set(); out = {k: 0 for k in KINDS}
+        for n in s.nodes.values():
+            kind = stream_kind(n, s)
+            if not kind: continue
+            seen.add(n["id"]); out[kind] += 1
+            want = round(max(0, min(100, float(levels.get(kind, 100)))) / 100, 2)
+            if self.vol_set.get(n["id"]) != want:
+                self.run(["wpctl", "set-volume", str(n["id"]), f"{want:.2f}"], capture_output=True, timeout=10)
+                self.vol_set[n["id"]] = want
+        for i in list(self.vol_set):
+            if i not in seen: del self.vol_set[i]
+        return out
+
+    def master(self, value=None):
+        """The whole head unit's volume (the default output, as Hudiy's volume buttons): read, or set (0-100)."""
+        if value is not None:
+            v = max(0, min(100, int(value)))
+            self.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{v / 100:.2f}"], capture_output=True, timeout=10)
+            self.run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0"], capture_output=True, timeout=10)
+            return v
+        r = self.run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], capture_output=True, text=True, timeout=10)
+        m = re.search(r"Volume:\s*([0-9.]+)", r.stdout or "")
+        return round(float(m.group(1)) * 100) if m else None
 
     def _mic(self, s, want):
         """Default source: the one asked for, or (auto) the best real microphone; never a dummy."""

@@ -6,7 +6,7 @@ import json, re, shutil, subprocess, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 nav = (ROOT / "apps/nav/nav.js").read_text()
-assert "const why = offRoute(best.d, seg);" in nav and "Date.now() - state.lastReroute > 8000" in nav and "if (!fixGood(f)) return;" in nav
+assert "const why = offRoute(best.d, seg);" in nav and "Date.now() - state.lastReroute > rerouteGap()" in nav and "if (!fixGood(f)) return;" in nav
 assert "state.offCount = 0; state.wrongWay = 0;" in nav
 print("1) the guide asks offRoute() once per fix; the map skips the fixes fixGood() turns down")
 if not shutil.which("node"):

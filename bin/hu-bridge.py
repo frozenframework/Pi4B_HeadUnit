@@ -277,7 +277,7 @@ def decode_polyline6(s):
 
 def route_request(body):
     units = "miles" if settings().get("units") == "imperial" else "kilometers"
-    return {"locations": [{"lon": body["from"][0], "lat": body["from"][1], **({"heading": body["heading"], "heading_tolerance": 45} if body.get("heading") is not None else {})},
+    return {"locations": [{"lon": body["from"][0], "lat": body["from"][1], **({"heading": body["heading"], "heading_tolerance": int(body.get("heading_tolerance") or 45)} if body.get("heading") is not None else {})},
                           {"lon": body["to"][0], "lat": body["to"][1]}],
             "costing": body.get("costing", "auto"), "units": units,
             "language": LANGS.get(settings().get("language"), {}).get("valhalla") or "en-US",
@@ -537,6 +537,20 @@ async def route(request):
     usage("route", ms=int((time.time() - t0) * 1000), ok="error" not in out, style=out.get("style"),
           stops=(out.get("styleInfo") or {}).get("stops"), cams=(out.get("cameras") or {}).get("passed"),
           avoided=(out.get("cameras") or {}).get("avoided"))
+    return web.json_response(out)
+
+def do_match(body):
+    """Which road the car is on from its last fixes (bin/hu_match.py), before a reroute."""
+    actor = get_actor()
+    if actor is None: return {"ok": False, "why": "no_routing_data"}
+    import hu_match
+    return hu_match.match(actor, body.get("trail"))
+
+async def match(request):
+    body = await request.json(); t0 = time.time()
+    try: out = await asyncio.get_running_loop().run_in_executor(None, do_match, body)
+    except Exception as e: out = {"ok": False, "why": "error", "message": str(e)[:200]}
+    usage("match", ms=int((time.time() - t0) * 1000), ok=bool(out.get("ok")), why=out.get("why"), off_m=out.get("off_m"))   # (no positions)
     return web.json_response(out)
 
 async def route_options(request):
@@ -1248,12 +1262,45 @@ def bt_save(add=None, remove=None):
 
 def audio_apply():
     """Where the sound goes (bin/hu_audio_route.py), from Settings; the map's voice follows the driver."""
-    if not AUDIO_ROUTE: return {}
     s = settings()
+    if not AUDIO_ROUTE: voices.play_cmd = narrator_cmd(s); return {}
     r = router.apply(car_too=bool(s.get("btCarToo")), driver=s.get("btDriver") or "car", mic=s.get("mic") or "auto")
-    voices.play_cmd = ["pw-play", f"--target={router.voice_target}", "-"] if router.voice_target else ["pw-play", "-"]
+    voices.play_cmd = narrator_cmd(s)
+    try: r["streams"] = router.volumes(mixer_levels(s))
+    except Exception as e: log.warning("audio: volumes: %s", e)
     _bt["route"] = r
     return r
+
+# ---------------------------------------------------------------- the Sound panel's mixer (map: Sound)
+MIXER_DEFAULT = {"music": 100, "narrator": 100, "calls": 100}
+def mixer_levels(s=None):
+    return {**MIXER_DEFAULT, **((s or settings()).get("mixer") or {})}
+
+def narrator_cmd(s=None):
+    """The map's voice: pw-play at the Narrator level, to the driver's headphones when there are."""
+    v = mixer_levels(s)["narrator"] / 100
+    return ["pw-play", f"--volume={v:.2f}", *([f"--target={router.voice_target}"] if router.voice_target else []), "-"]
+
+async def mixer_api(request):
+    """GET: {master, music, narrator, calls} (0-100). POST {key, value}: master is the head unit's volume
+    (the same as Hudiy's volume buttons); the others are kept in Settings and set on every stream of that kind."""
+    loop = asyncio.get_running_loop()
+    if request.method == "GET":
+        master = await loop.run_in_executor(None, router.master) if AUDIO_ROUTE else None
+        return web.json_response({"master": master, **mixer_levels()})
+    body = await request.json(); key = body.get("key")
+    try: value = max(0, min(100, int(round(float(body.get("value"))))))
+    except (TypeError, ValueError): return web.json_response({"ok": False, "error": "value"}, status=400)
+    if key == "master":
+        if AUDIO_ROUTE: await loop.run_in_executor(None, router.master, value)
+    elif key in MIXER_DEFAULT:
+        s = settings(); s["mixer"] = {**mixer_levels(s), key: value}; write_json(USER_DIR / "settings.json", s)
+        voices.play_cmd = narrator_cmd(s)
+        if AUDIO_ROUTE: await loop.run_in_executor(None, router.volumes, s["mixer"])
+    else:
+        return web.json_response({"ok": False, "error": "key"}, status=400)
+    if body.get("final"): usage("mixer", k=key, v=value)
+    return web.json_response({"ok": True, "key": key, "value": value})
 
 def bt_job(op, address=None):
     """One Settings action at a time (in a thread): find / connect / disconnect / forget."""
@@ -1919,6 +1966,8 @@ def make_app():
     app.router.add_get("/api/gps/stream", gps_stream)
     app.router.add_post("/api/route", route)
     app.router.add_post("/api/route/options", route_options)
+    app.router.add_post("/api/match", match)
+    app.router.add_route("*", "/api/mixer", mixer_api)
     app.router.add_get("/api/touch", touch_api); app.router.add_post("/api/touch", touch_api)
     app.router.add_get("/api/search", search)
     app.router.add_route("*", "/api/fuel", fuel_api)
