@@ -1316,13 +1316,7 @@ async function phoneTick() {
     }
     $('ptDist').textContent = n.distance || '';
   }
-  // call
-  const c = p.call || {};
-  $('callChip').classList.toggle('hidden', !c.state);
-  const who = c.name || phoneNumber(c.number);       // (bin/hu_contacts.py caller: the phone's own contacts, by exact number)
-  const CALL = { incoming: t('nav.call_incoming', { name: who }), ringing: t('nav.call_ringing', { name: who }),
-    active: t('nav.call_active', { name: who }) };
-  if (c.state) $('callChip').textContent = CALL[c.state] || '';
+  callBubble(p.call || {});
   // now playing from the phone
   const m = p.media || {}, showMusic = (m.source === 'carplay' || m.source === 'android_auto') && (m.title || m.artist);
   $('nowPlaying').classList.toggle('hidden', !showMusic); document.body.classList.toggle('np', !!showMusic);
@@ -1335,6 +1329,36 @@ async function phoneTick() {
     $('npPlay').innerHTML = m.playing ? icons.pause : icons.play;
   }
 }
+// A call: the caller's name in a bubble at the bottom right (bin/hu_phone.py puts the map back in front of
+// Hudiy's full call screen). Ringing: Answer and End beside it; talking: End and the call's length; calling
+// out: End. Tapping the bubble opens Hudiy's call screen (keypad, mute).
+const CALL_ICON = '<svg viewBox="0 0 24 24"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1z"/></svg>';
+const callSeen = { state: null, name: null, base: 0, at: 0 };
+function callBubble(c) {
+  const box = $('callBubble'); box.classList.toggle('hidden', !c.state); document.body.classList.toggle('incall', !!c.state);
+  if (!c.state) { if (callSeen.state) logEvent('call_bubble_end', {}); callSeen.state = null; return; }
+  const who = c.name || phoneNumber(c.number);       // (bin/hu_contacts.py caller: the phone's own contacts, by exact number)
+  if (who !== callSeen.name) {
+    callSeen.name = who; $('cbName').textContent = who; $('cbName').classList.toggle('long', who.length > 16);
+    $('cbCircle').setAttribute('aria-label', t(c.state === 'incoming' ? 'nav.call_incoming' : c.state === 'ringing' ? 'nav.call_ringing' : 'nav.call_active', { name: who }));
+  }
+  if (c.state !== callSeen.state) { callSeen.state = c.state; logEvent('call_bubble', { state: c.state }); }
+  callSeen.base = c.secs || 0; callSeen.at = performance.now();
+  box.classList.toggle('ring', c.state === 'incoming');
+  $('cbAnswer').classList.toggle('hidden', c.state !== 'incoming');
+  callClock();
+}
+function callClock() {                                // the call's length, between the once-a-second updates too
+  if (!callSeen.state) return;
+  const s = callSeen.base + Math.floor((performance.now() - callSeen.at) / 1000);
+  $('cbState').textContent = callSeen.state === 'active' ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+    : t(callSeen.state === 'incoming' ? 'nav.call_bubble_incoming' : 'nav.call_bubble_calling');
+}
+async function callAct(what) {
+  const r = await api('/api/phone/' + what, { json: {} }).catch(() => null);
+  if (!r?.ok) toast(t('nav.call_failed'), 3000);
+  phoneTick();
+}
 // a caller no contact has: the number, written the usual way ((936) 555-0142)
 function phoneNumber(n) {
   const d = (n || '').replace(/\D/g, ''), us = d.length === 11 && d[0] === '1' ? d.slice(1) : d;
@@ -1343,6 +1367,8 @@ function phoneNumber(n) {
 function setupPhone() {
   $('phoneBtn').innerHTML = PHONE_ICON; $('npPrev').innerHTML = icons.prev; $('npNext').innerHTML = icons.next; $('npPlay').innerHTML = icons.play;
   $('phoneBtn').onclick = () => api('/api/phone/show', { json: {} }).catch(() => {});
+  $('cbAnswer').innerHTML = CALL_ICON; $('cbEnd').innerHTML = CALL_ICON;
+  $('cbAnswer').onclick = () => callAct('answer'); $('cbEnd').onclick = () => callAct('end'); $('cbCircle').onclick = () => callAct('open');
   $('nowPlaying').querySelector('.npText').onclick = () => api('/api/phone/show', { json: {} }).catch(() => {});
   $('npPlay').onclick = () => api('/api/phone/toggle', { json: {} }).then(phoneTick).catch(() => {});
   $('npPrev').onclick = () => api('/api/phone/previous', { json: {} }).catch(() => {});

@@ -62,9 +62,38 @@ p.handle(H.MEDIA_METADATA, fb(1, "Album") + fb(2, "Artist") + fb(3, "Song") + fb
 m = p.status()["media"]; assert (m["title"], m["artist"], m["has_cover"]) == ("Song", "Artist", True)
 assert p.image("cover") == (jpg, "image/jpeg")
 p.handle(H.PHONE_VOICE_CALL_STATUS, fi(1, 3) + fb(2, "5551234") + fb(3, "Mom"))
-assert p.status()["call"] == {"state": "active", "number": "5551234", "name": "Mom"}
+assert p.status()["call"] == {"state": "active", "number": "5551234", "name": "Mom", "secs": 0}
 sent.clear(); assert p.media_key("toggle") and sent == ["now_playing_toggle_play"]
 print("4) now playing with cover art, call status, play/pause through Hudiy")
+
+# 4b) calls: the map back in front of Hudiy's call screen at each change (and again a moment later);
+#     Answer / End from the bubble; tapping it opens Hudiy's call screen, left alone until that call ends
+p.handle(H.PHONE_VOICE_CALL_STATUS, fi(1, 0)); sent.clear()
+timers = []
+class T:
+    def __init__(s, d, f): s.d, s.f, s.cancelled = d, f, False; timers.append(s)
+    def start(s): pass
+    def cancel(s): s.cancelled = True
+c = PhoneState(lambda a: (sent.append(a), True)[1], lambda: "map", clock=clock, call_screen=lambda: cs["v"], timer=T); cs = {"v": "map"}
+c.handle(H.PHONE_VOICE_CALL_STATUS, fi(1, 1) + fb(2, "5550100") + fb(3, "Alex"))
+assert sent == ["hu_navigation"] and [t.d for t in timers] == [0.7, 2.0], (sent, timers)
+for t in timers: t.f()
+assert sent == ["hu_navigation"] * 3; sent.clear()
+c.handle(H.PHONE_VOICE_CALL_STATUS, fi(1, 1) + fb(2, "5550100") + fb(3, "Alex")); assert sent == [], "same state again: nothing"
+assert c.call_action("answer") and sent == ["answer_call"]; sent.clear()
+clock.t += 5; c.handle(H.PHONE_VOICE_CALL_STATUS, fi(1, 3) + fb(2, "5550100") + fb(3, "Alex"))
+assert sent == ["hu_navigation"], "answered: Hudiy's call screen again -> map"; sent.clear()
+clock.t += 42; assert c.status()["call"]["secs"] == 42
+assert c.call_action("open") and sent == ["active_call"] and all(t.cancelled for t in timers[-2:]); sent.clear()
+timers[-1].f(); assert sent == [], "opened by you: left alone"
+c.handle(H.PHONE_VOICE_CALL_STATUS, fi(1, 2) + fb(2, "5550100") + fb(3, "Alex")); assert sent == []
+assert c.call_action("end") and sent == ["end_call"] and not c.call_action("dial"); sent.clear()
+c.handle(H.PHONE_VOICE_CALL_STATUS, fi(1, 0)); assert c.status()["call"]["state"] is None and not c.call_opened
+c.handle(H.PHONE_VOICE_CALL_STATUS, fi(1, 1) + fb(2, "5550100")); assert sent == ["hu_navigation"], "next call: the bubble again"; sent.clear()
+c.handle(H.PHONE_VOICE_CALL_STATUS, fi(1, 0)); cs["v"] = "hudiy"
+c.handle(H.PHONE_VOICE_CALL_STATUS, fi(1, 1) + fb(2, "5550100")); assert sent == [], "During a call: Hudiy's call screen"
+c.handle(H.PHONE_VOICE_CALL_STATUS, fi(1, 0)); sent.clear()
+print("4b) calls: the map stays in front with the caller's bubble; Answer / End; tap for Hudiy's call screen; setting for Hudiy's")
 
 # 5) setting "Show CarPlay": a new connection is left on CarPlay; a new session after a long gap counts again
 p2 = PhoneState(sent.append, lambda: "carplay", clock=clock); sent.clear()

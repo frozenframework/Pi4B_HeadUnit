@@ -143,7 +143,12 @@
   <div class="ptBody"><div id="ptDist" class="glow"></div><div id="ptText"></div></div>
   <div id="ptSrc" class="muted"></div>
 </section>
-<div id="callChip" class="panel hidden"></div>
+<!-- a call: the caller in a bubble at the bottom right instead of Hudiy's full call screen (nav.js callBubble) -->
+<div id="callBubble" class="hidden">
+  <div id="cbBtns"><button id="cbEnd" class="cbBtn end" data-log="call_end" aria-label="End call" data-i18n-aria="nav.call_end"></button>
+    <button id="cbAnswer" class="cbBtn answer" data-log="call_answer" aria-label="Answer" data-i18n-aria="nav.call_answer"></button></div>
+  <button id="cbCircle" data-log="call_open" aria-label="Call screen" data-i18n-aria="nav.call_open"><span id="cbName"></span><span id="cbState"></span></button>
+</div>
 <div id="nowPlaying" class="panel hidden">
   <img id="npCover" alt="">
   <div class="npText"><div id="npTitle"></div><div id="npArtist" class="muted"></div></div>

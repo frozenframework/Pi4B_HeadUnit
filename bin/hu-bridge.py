@@ -84,7 +84,7 @@ def system_language():
 
 DEFAULT_SETTINGS = {"theme": C("DEFAULT_THEME", "neon-overdrive"), "units": "imperial", "voice": True,
                     "language": system_language(), "lastPos": None, "activeRoute": None,
-                    "syncHudiyColors": True, "nightAuto": True, "startOnMap": True, "phoneScreen": "map",
+                    "syncHudiyColors": True, "nightAuto": True, "startOnMap": True, "phoneScreen": "map", "callScreen": "map",
                     "voicePack": "standard", "mapView": "bird", "routeStyle": C("ROUTE_STYLE", "fastest"),
                     "avoidCameras": C("AVOID_CAMERAS", "off"), "avoidCamerasWhich": "flock", "routeChoices": True, "searchRadius": 20,
                     "dayNight": False, "dayTheme": "sunset-junction", "nightTheme": C("DEFAULT_THEME", "neon-overdrive"),
@@ -1859,7 +1859,7 @@ def start_phone_link():
     global phone_link_up
     phone_link_up = lambda: link is not None and link.ready
     phone = PhoneState(dispatch, lambda: "carplay" if settings().get("phoneScreen") == "carplay" else "map", log=log,
-                       caller=contacts.caller)
+                       caller=contacts.caller, call_screen=lambda: "hudiy" if settings().get("callScreen") == "hudiy" else "map")
     duck = C("DUCK_AUDIO", "1") == "1"
     link = H.HudiyLink("headunit-phone", port=H.api_port(), on_message=phone.handle,
                        subscriptions=[H.SUB_PROJECTION, H.SUB_MEDIA, H.SUB_NAVIGATION, H.SUB_PHONE, H.SUB_CURRENT_MENU_ACTION],
@@ -1881,6 +1881,8 @@ async def phone_api(request):
         usage("phone_show", source=phone.show_phone()); return web.json_response({"ok": True})
     if what in ("toggle", "next", "previous"):
         return web.json_response({"ok": phone.media_key(what)})
+    if what in ("answer", "end", "open"):                    # the call bubble on the map
+        ok = phone.call_action(what); usage("call_" + what, ok=ok); return web.json_response({"ok": ok})
     raise web.HTTPNotFound()
 
 HUDIY_ACTIONS = {"go_home", "go_back", "hu_navigation"}

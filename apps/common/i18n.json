@@ -505,7 +505,17 @@
   "set.reboot_btn": "Restart",
   "set.reboot_confirm": "Tap again to restart",
   "set.reboot_busy": "Restarting…",
-  "set.reboot_failed": "Couldn't restart (run the update setup again)."
+  "set.reboot_failed": "Couldn't restart (run the update setup again).",
+  "nav.call_answer": "Answer",
+  "nav.call_end": "End call",
+  "nav.call_open": "Call screen",
+  "nav.call_bubble_incoming": "Incoming",
+  "nav.call_bubble_calling": "Calling…",
+  "nav.call_failed": "The phone didn't respond.",
+  "set.call_screen": "During a call",
+  "set.call_screen_sub": "The caller in a small bubble on the map (Answer, End; tap it for the keypad), or Hudiy's call screen over everything.",
+  "set.call_bubble": "Bubble on the map",
+  "set.call_full": "Full call screen"
  },
  "es": {
   "common.back": "Atrás",
@@ -1012,7 +1022,17 @@
   "set.reboot_btn": "Reiniciar",
   "set.reboot_confirm": "Toque otra vez para reiniciar",
   "set.reboot_busy": "Reiniciando…",
-  "set.reboot_failed": "No se pudo reiniciar (ejecute de nuevo la actualización)."
+  "set.reboot_failed": "No se pudo reiniciar (ejecute de nuevo la actualización).",
+  "nav.call_answer": "Contestar",
+  "nav.call_end": "Colgar",
+  "nav.call_open": "Pantalla de llamada",
+  "nav.call_bubble_incoming": "Entrante",
+  "nav.call_bubble_calling": "Llamando…",
+  "nav.call_failed": "El teléfono no respondió.",
+  "set.call_screen": "Durante una llamada",
+  "set.call_screen_sub": "Quien llama en una burbuja pequeña en el mapa (Contestar, Colgar; tóquela para el teclado), o la pantalla de llamada de Hudiy sobre todo.",
+  "set.call_bubble": "Burbuja en el mapa",
+  "set.call_full": "Pantalla de llamada completa"
  },
  "zh": {
   "common.back": "返回",
@@ -1540,7 +1560,17 @@
   "set.reboot_btn": "重启",
   "set.reboot_confirm": "再点一次以重启",
   "set.reboot_busy": "正在重启…",
-  "set.reboot_failed": "无法重启（请重新运行更新设置）。"
+  "set.reboot_failed": "无法重启（请重新运行更新设置）。",
+  "nav.call_answer": "接听",
+  "nav.call_end": "挂断",
+  "nav.call_open": "通话界面",
+  "nav.call_bubble_incoming": "来电",
+  "nav.call_bubble_calling": "正在呼叫…",
+  "nav.call_failed": "手机没有响应。",
+  "set.call_screen": "通话期间",
+  "set.call_screen_sub": "在地图上用小气泡显示来电者（接听、挂断；点按可打开拨号键盘），或用 Hudiy 的通话界面覆盖全屏。",
+  "set.call_bubble": "地图上的气泡",
+  "set.call_full": "全屏通话界面"
  },
  "tl": {
   "common.back": "Bumalik",
@@ -2068,7 +2098,17 @@
   "set.reboot_btn": "I-restart",
   "set.reboot_confirm": "Pindutin ulit para mag-restart",
   "set.reboot_busy": "Nagre-restart…",
-  "set.reboot_failed": "Hindi ma-restart (patakbuhin ulit ang update setup)."
+  "set.reboot_failed": "Hindi ma-restart (patakbuhin ulit ang update setup).",
+  "nav.call_answer": "Sagutin",
+  "nav.call_end": "Ibaba",
+  "nav.call_open": "Screen ng tawag",
+  "nav.call_bubble_incoming": "Papasok",
+  "nav.call_bubble_calling": "Tumatawag…",
+  "nav.call_failed": "Hindi sumagot ang telepono.",
+  "set.call_screen": "Habang may tawag",
+  "set.call_screen_sub": "Ang tumatawag sa maliit na bula sa mapa (Sagutin, Ibaba; pindutin para sa keypad), o ang call screen ng Hudiy sa ibabaw ng lahat.",
+  "set.call_bubble": "Bula sa mapa",
+  "set.call_full": "Buong call screen"
  },
  "vi": {
   "common.back": "Quay lại",
@@ -2575,7 +2615,17 @@
   "set.reboot_btn": "Khởi động lại",
   "set.reboot_confirm": "Chạm lần nữa để khởi động lại",
   "set.reboot_busy": "Đang khởi động lại…",
-  "set.reboot_failed": "Không thể khởi động lại (chạy lại cài đặt cập nhật)."
+  "set.reboot_failed": "Không thể khởi động lại (chạy lại cài đặt cập nhật).",
+  "nav.call_answer": "Nghe",
+  "nav.call_end": "Kết thúc",
+  "nav.call_open": "Màn hình cuộc gọi",
+  "nav.call_bubble_incoming": "Cuộc gọi đến",
+  "nav.call_bubble_calling": "Đang gọi…",
+  "nav.call_failed": "Điện thoại không phản hồi.",
+  "set.call_screen": "Khi có cuộc gọi",
+  "set.call_screen_sub": "Người gọi trong một bong bóng nhỏ trên bản đồ (Nghe, Kết thúc; chạm để mở bàn phím), hoặc màn hình cuộc gọi của Hudiy che toàn bộ.",
+  "set.call_bubble": "Bong bóng trên bản đồ",
+  "set.call_full": "Màn hình cuộc gọi đầy đủ"
  },
  "ar": {
   "common.back": "رجوع",
@@ -3082,7 +3132,17 @@
   "set.reboot_btn": "إعادة التشغيل",
   "set.reboot_confirm": "اضغط مرة أخرى لإعادة التشغيل",
   "set.reboot_busy": "جارٍ إعادة التشغيل…",
-  "set.reboot_failed": "تعذّرت إعادة التشغيل (شغّل إعداد التحديث مجدداً)."
+  "set.reboot_failed": "تعذّرت إعادة التشغيل (شغّل إعداد التحديث مجدداً).",
+  "nav.call_answer": "رد",
+  "nav.call_end": "إنهاء المكالمة",
+  "nav.call_open": "شاشة المكالمة",
+  "nav.call_bubble_incoming": "مكالمة واردة",
+  "nav.call_bubble_calling": "جارٍ الاتصال…",
+  "nav.call_failed": "لم يستجب الهاتف.",
+  "set.call_screen": "أثناء المكالمة",
+  "set.call_screen_sub": "المتصل في فقاعة صغيرة على الخريطة (رد، إنهاء؛ اضغطها للوحة الأرقام)، أو شاشة مكالمة Hudiy فوق كل شيء.",
+  "set.call_bubble": "فقاعة على الخريطة",
+  "set.call_full": "شاشة المكالمة كاملة"
  },
  "fr": {
   "common.back": "Retour",
@@ -3589,7 +3649,17 @@
   "set.reboot_btn": "Redémarrer",
   "set.reboot_confirm": "Touchez encore pour redémarrer",
   "set.reboot_busy": "Redémarrage…",
-  "set.reboot_failed": "Impossible de redémarrer (relancez la configuration de mise à jour)."
+  "set.reboot_failed": "Impossible de redémarrer (relancez la configuration de mise à jour).",
+  "nav.call_answer": "Répondre",
+  "nav.call_end": "Raccrocher",
+  "nav.call_open": "Écran d'appel",
+  "nav.call_bubble_incoming": "Appel entrant",
+  "nav.call_bubble_calling": "Appel en cours…",
+  "nav.call_failed": "Le téléphone n'a pas répondu.",
+  "set.call_screen": "Pendant un appel",
+  "set.call_screen_sub": "L'appelant dans une petite bulle sur la carte (Répondre, Raccrocher ; touchez-la pour le clavier), ou l'écran d'appel de Hudiy par-dessus tout.",
+  "set.call_bubble": "Bulle sur la carte",
+  "set.call_full": "Écran d'appel complet"
  },
  "ko": {
   "common.back": "뒤로",
@@ -4096,7 +4166,17 @@
   "set.reboot_btn": "다시 시작",
   "set.reboot_confirm": "다시 누르면 다시 시작합니다",
   "set.reboot_busy": "다시 시작하는 중…",
-  "set.reboot_failed": "다시 시작할 수 없습니다(업데이트 설정을 다시 실행하세요)."
+  "set.reboot_failed": "다시 시작할 수 없습니다(업데이트 설정을 다시 실행하세요).",
+  "nav.call_answer": "받기",
+  "nav.call_end": "통화 종료",
+  "nav.call_open": "통화 화면",
+  "nav.call_bubble_incoming": "수신 전화",
+  "nav.call_bubble_calling": "거는 중…",
+  "nav.call_failed": "휴대폰이 응답하지 않았습니다.",
+  "set.call_screen": "통화 중",
+  "set.call_screen_sub": "지도 위 작은 원에 발신자 표시(받기, 종료; 누르면 키패드), 또는 Hudiy의 통화 화면을 전체에 표시.",
+  "set.call_bubble": "지도 위 원",
+  "set.call_full": "전체 통화 화면"
  },
  "pt": {
   "common.back": "Voltar",
@@ -4603,7 +4683,17 @@
   "set.reboot_btn": "Reiniciar",
   "set.reboot_confirm": "Toque de novo para reiniciar",
   "set.reboot_busy": "Reiniciando…",
-  "set.reboot_failed": "Não foi possível reiniciar (execute a atualização de novo)."
+  "set.reboot_failed": "Não foi possível reiniciar (execute a atualização de novo).",
+  "nav.call_answer": "Atender",
+  "nav.call_end": "Encerrar",
+  "nav.call_open": "Tela de chamada",
+  "nav.call_bubble_incoming": "Recebendo",
+  "nav.call_bubble_calling": "Chamando…",
+  "nav.call_failed": "O celular não respondeu.",
+  "set.call_screen": "Durante uma chamada",
+  "set.call_screen_sub": "Quem liga numa pequena bolha no mapa (Atender, Encerrar; toque nela para o teclado), ou a tela de chamada do Hudiy sobre tudo.",
+  "set.call_bubble": "Bolha no mapa",
+  "set.call_full": "Tela de chamada inteira"
  },
  "hi": {
   "common.back": "वापस",
@@ -5110,6 +5200,16 @@
   "set.reboot_btn": "रीस्टार्ट",
   "set.reboot_confirm": "रीस्टार्ट के लिए फिर से टैप करें",
   "set.reboot_busy": "रीस्टार्ट हो रहा है…",
-  "set.reboot_failed": "रीस्टार्ट नहीं हो सका (अपडेट सेटअप फिर से चलाएँ)।"
+  "set.reboot_failed": "रीस्टार्ट नहीं हो सका (अपडेट सेटअप फिर से चलाएँ)।",
+  "nav.call_answer": "उठाएँ",
+  "nav.call_end": "कॉल समाप्त करें",
+  "nav.call_open": "कॉल स्क्रीन",
+  "nav.call_bubble_incoming": "आने वाली कॉल",
+  "nav.call_bubble_calling": "कॉल कर रहे हैं…",
+  "nav.call_failed": "फ़ोन ने जवाब नहीं दिया।",
+  "set.call_screen": "कॉल के दौरान",
+  "set.call_screen_sub": "कॉल करने वाला मैप पर एक छोटे गोले में (उठाएँ, समाप्त; कीपैड के लिए उसे टैप करें), या Hudiy की कॉल स्क्रीन सब के ऊपर।",
+  "set.call_bubble": "मैप पर गोला",
+  "set.call_full": "पूरी कॉल स्क्रीन"
  }
 }

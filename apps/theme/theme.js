@@ -102,6 +102,7 @@ function switches() {
     b.onclick = () => dropdown(b, items, cur, async (v) => { S = await saveSettings({ [key]: v }); logEvent('setting', { k: key, v }); switches(); });
   };
   choice('phoneScreen', 'phoneScreen', [{ value: 'map', label: t('set.phone_map') }, { value: 'carplay', label: t('set.phone_carplay') }], 'map');
+  choice('callScreen', 'callScreen', [{ value: 'map', label: t('set.call_bubble') }, { value: 'hudiy', label: t('set.call_full') }], 'map');
   voiceRow();
   choice('mapView', 'mapView', [{ value: 'bird', label: t('nav.view_bird') }, { value: 'chase', label: t('nav.view_chase') }], 'bird');
   choice('units', 'units', [{ value: 'imperial', label: t('set.miles') }, { value: 'metric', label: t('set.kilometers') }], 'imperial');

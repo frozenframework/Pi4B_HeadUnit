@@ -15,6 +15,12 @@ How a new connection is told apart from you opening CarPlay yourself:
   - never when you just asked for it (the map's phone button, or Hudiy's own CarPlay / Android Auto
     buttons reported through CURRENT_MENU_ACTION, within USER_WINDOW seconds), or during a call.
 So opening CarPlay later, or a call bringing it up, is always left alone.
+
+Calls (Settings > Driving > During a call, callScreen = "map"): Hudiy's own call screen fills the whole
+display when a call comes in or starts. Instead the map is put back in front at each change of the call
+(ringing -> talking) and the map shows the caller in a small bubble with Answer / End (Hudiy's answer_call
+and end_call actions). Tapping the bubble opens Hudiy's call screen (keypad, mute) and it's then left
+alone until that call ends. callScreen = "hudiy" keeps Hudiy's behaviour.
 """
 import base64, threading, time
 from hu_hudiy_api import (decode, PROJECTION_STATUS, MEDIA_STATUS, MEDIA_METADATA, NAVIGATION_STATUS,
@@ -31,6 +37,8 @@ PROJECTION_ACTIONS = {"resume_autobox_projection", "resume_android_auto_projecti
 NAV_SOURCES = {1: "android_auto", 2: "carplay"}
 MEDIA_SOURCES = {1: "android_auto", 2: "carplay", 3: "bluetooth", 4: "usb", 5: "fm", 6: "web", 7: "aux"}
 CALL_STATES = {0: None, 1: "incoming", 2: "ringing", 3: "active"}
+CALL_ACTIONS = {"answer": "answer_call", "end": "end_call", "open": "active_call"}
+CALL_AGAIN = (0.7, 2.0)   # seconds: Hudiy may still be bringing its call screen up; put the map back again
 MANEUVER_TYPES = {0: "unknown", 1: "depart", 2: "name_change", 3: "slight_turn", 4: "turn", 5: "sharp_turn", 6: "u_turn",
                   7: "on_ramp", 8: "off_ramp", 9: "fork", 10: "merge", 11: "roundabout_enter", 12: "roundabout_exit",
                   13: "roundabout", 14: "straight", 16: "ferry", 17: "ferry_train", 19: "destination"}
@@ -53,11 +61,13 @@ def image_type(b):
     return None
 
 class PhoneState:
-    def __init__(self, dispatch, phone_screen, clock=time.monotonic, log=None, caller=None):
+    def __init__(self, dispatch, phone_screen, clock=time.monotonic, log=None, caller=None, call_screen=lambda: "map", timer=None):
         """dispatch(action) sends a Hudiy action; phone_screen() returns "map" or "carplay";
         caller(number, hudiy_name) names who's calling from the phone's own contacts (bin/hu_contacts.py):
         Hudiy's name can belong to a different contact."""
         self.dispatch, self.phone_screen, self.clock, self.log, self.caller = dispatch, phone_screen, clock, log, caller
+        self.call_screen, self.timer = call_screen, timer or (lambda s, f: threading.Timer(s, f))
+        self.call_opened = False; self.call_since = None; self._call_timers = []
         self._named = ("", "", "")                    # (number, Hudiy's name) -> name, so each call is looked up once
         self.lock = threading.Lock()
         self.projection = False; self.last_phone = None; self.user_asked = -1e9; self.source = None
@@ -116,7 +126,13 @@ class PhoneState:
                             self._named = (number, name, name)
                             if self.log: self.log.warning("phone: naming the caller: %s", e)
                     name = self._named[2]
+                was = self.call["state"]
                 self.call = {"state": CALL_STATES.get(_i(f, 1, 0)), "number": number, "name": name}
+                state = self.call["state"]
+                if state != was:
+                    self.call_since = now if state else None
+                    if state is None: self.call_opened = False
+                    elif self.call_screen() == "map" and not self.call_opened: self._call_to_map()
             elif mid == CURRENT_MENU_ACTION:
                 if _s(f, 1) in PROJECTION_ACTIONS: self.user_asked = now
 
@@ -137,7 +153,27 @@ class PhoneState:
         if self._retry: self._retry.cancel()
         self._retry = threading.Timer(1.5, again); self._retry.daemon = True; self._retry.start()
 
+    def _call_to_map(self):
+        """A call came in / was answered: the map back in front of Hudiy's call screen (now and a moment later)."""
+        self.dispatch(MAP_ACTION)
+        for t in self._call_timers: t.cancel()
+        def again():
+            with self.lock:
+                if self.call["state"] and not self.call_opened and self.call_screen() == "map": self.dispatch(MAP_ACTION)
+        self._call_timers = [self.timer(s, again) for s in CALL_AGAIN]
+        for t in self._call_timers: t.daemon = True; t.start()
+
     # -------------------------------------------------------------- requests from the map
+    def call_action(self, what):
+        """The call bubble on the map: answer / end, or open Hudiy's call screen (then left alone)."""
+        action = CALL_ACTIONS.get(what)
+        if not action: return False
+        with self.lock:
+            if what == "open":
+                self.call_opened = True
+                for t in self._call_timers: t.cancel()
+        return bool(self.dispatch(action))
+
     def show_phone(self):
         """The map's phone button: bring CarPlay / Android Auto to the front."""
         with self.lock:
@@ -160,7 +196,8 @@ class PhoneState:
             media = {k: v for k, v in self.media.items() if k != "cover"}
             media["has_cover"] = self.media["cover"] is not None and self.media["cover_type"] is not None
             return {"connected": bool(connected), "source": self.source, "projection": self.projection,
-                    "phone": self.phone_name, "nav": nav, "media": media, "call": dict(self.call),
+                    "phone": self.phone_name, "nav": nav, "media": media,
+                    "call": {**self.call, "secs": int(self.clock() - self.call_since) if self.call_since is not None else 0},
                     "screen": self.phone_screen()}
 
     def image(self, which):
