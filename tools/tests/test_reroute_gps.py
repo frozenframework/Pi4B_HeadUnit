@@ -12,7 +12,7 @@ print("1) the guide asks offRoute() once per fix; the map skips the fixes fixGoo
 if not shutil.which("node"):
     print("2) skipped (needs node)"); print("reroute / gps: all tests passed"); sys.exit(0)
 grab = lambda pat: re.search(pat, nav, re.S).group(1)
-js = grab(r"(const R = .*?\nfunction bearing\(.*?\n}\n)") + grab(r"(function angleDiff\(.*?\n)") + grab(r"(function offRoute\(.*?\n}\n)") \
+js = grab(r"(const R = .*?\nfunction bearing\(.*?\n}\n)") + grab(r"(function angleDiff\(.*?\n)") + grab(r"(function offLimits\(\) \{.*?\n\}\n)") + grab(r"(function offRoute\(.*?\n}\n)") \
    + grab(r"(const POOR_FIX = .*?\nfunction fixGood\(.*?\n}\n)") + r"""
 let clock = 0; const performance = { now: () => clock };
 const logged = []; const logEvent = (e, f) => logged.push([e, f]);
@@ -71,4 +71,24 @@ console.log(JSON.stringify(out));
     assert 30.3047 < o["a"][1] < 30.3050 and abs((o["b"] - o["a"][1]) * 111200 - 30) < 1, "moving on at 30 m/s"
     assert o["checks"] == 1 and o["back"] is None and o["end"][1]["how"] == "back" and o["timeout"] is None, o
     print("3) no road fits at speed: the arrow follows the route at the car's speed (looking again every 5 s) until a fix is back by the route, or 3 minutes")
+# 4) the GPS's own accuracy: a poor fix (under the dash) needs to be further out to count; the arrow on the route line
+if shutil.which("node"):
+    js4 = grab(r"(const R = .*?\nfunction bearing\(.*?\n}\n)") + grab(r"(function projectOnSeg\(.*?\n}\n)") + grab(r"(function angleDiff\(.*?\n)") \
+        + grab(r"(function offLimits\(\) \{.*?\n\}\n)") + grab(r"(function offRoute\(.*?\n}\n)") + grab(r"(function onRouteLine\(.*?\n}\n)") + r"""
+const state = { speed: 25, heading: 0, offCount: 0, wrongWay: 0, gps: { eph: 8 }, progress: 0, gpsSuspect: null,
+  route: { shape: [[-95.45, 30.30], [-95.45, 30.31]], cum: [0, 1112] } };
+const run = (d, n) => { state.offCount = 0; let r = null; for (let i = 0; i < n && !r; i++) r = offRoute(d, 0); return r; };
+const out = { good: !!run(50, 3) };
+state.gps.eph = 50; out.poor50 = !!run(50, 3); out.poor80 = !!run(80, 3); out.poorFar = !!run(130, 2);
+out.lim = offLimits();
+state.gps.eph = 10;
+const near = onRouteLine([-95.4497, 30.305]), off = onRouteLine([-95.448, 30.305]);
+out.snapped = near[0] === -95.45; out.leftAlone = off[0] === -95.448;
+state.heading = 180; out.wrongDir = onRouteLine([-95.4497, 30.305])[0] !== -95.45;
+console.log(JSON.stringify(out));
+"""
+    o = json.loads(subprocess.run(["node", "-e", js4], capture_output=True, text=True, check=True).stdout)
+    assert o["good"] and not o["poor50"] and o["poor80"] and o["poorFar"] and o["lim"] == {"off": 75, "far": 125, "turn": 50}, o
+    assert o["snapped"] and o["leftAlone"] and o["wrongDir"], o
+    print("4) a GPS that says it's 50 m unsure needs 75 m to count as off the route; the arrow drawn on the route line when close and going its way")
 print("reroute / gps: all tests passed")

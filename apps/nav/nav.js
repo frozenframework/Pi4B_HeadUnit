@@ -369,7 +369,7 @@ function onFix(p, track, speed) {
   state.pos = p; state.speed = speed;
   if (track != null && speed > 1.5) state.heading = track;
   else if (prev && hav(prev, p) > (speed > 1.5 ? 4 : 12)) state.heading = bearing(prev, p);   // (parked: GPS wander isn't a direction)
-  newFix(p, state.heading, speed, now, shown);
+  newFix(held ? p : onRouteLine(p), state.heading, speed, now, shown);
   const mph = state.units === 'imperial' ? speed * 2.23694 : speed * 3.6;
   $('speed').textContent = Math.round(mph);
   if (state.route) guide();
@@ -738,13 +738,36 @@ function endRoute(arrived = false) {
 // really left the route (one GPS fix can jump). Sure sooner when the car is also heading away from the road
 // it should be on (a missed turn: 2 fixes instead of 3) or is far off; driving the route the wrong way (a
 // U-turn) counts too. Called once per GPS fix with the distance to the route and that road's direction.
+// How far off counts as off: 45 m, or more when the GPS itself says it's unsure (eph: its error estimate; a
+// receiver under the dash often reports 30-60 m) - a fix that may be 60 m out isn't proof of leaving the road.
+function offLimits() {
+  const eph = Math.min(150, state.gps?.eph || 0);
+  return { off: Math.max(45, 1.5 * eph), far: Math.max(80, 2.5 * eph), turn: Math.max(20, eph) };
+}
 function offRoute(d, seg) {
+  const L = offLimits();
   const away = state.speed > 5 ? Math.abs(angleDiff(state.heading, seg)) : 0;
-  state.offCount = state.speed > 2 && (d > 45 || (d > 20 && away > 60)) ? state.offCount + 1 : 0;
+  state.offCount = state.speed > 2 && (d > L.off || (d > L.turn && away > 60)) ? state.offCount + 1 : 0;
   state.wrongWay = state.speed > 5 && d <= 20 && away > 135 ? (state.wrongWay || 0) + 1 : 0;
-  const need = d > 80 || (d > 20 && away > 60) ? 2 : 3;
+  const need = d > L.far || (d > L.turn && away > 60) ? 2 : 3;
   if (state.offCount < need && state.wrongWay < 5) return null;
-  return { d: Math.round(d), away: Math.round(away), fixes: Math.max(state.offCount, state.wrongWay), wrong_way: state.wrongWay >= 5 };
+  return { d: Math.round(d), away: Math.round(away), fixes: Math.max(state.offCount, state.wrongWay), wrong_way: state.wrongWay >= 5,
+           eph: state.gps?.eph == null ? null : Math.round(state.gps.eph) };
+}
+// Where the arrow is drawn while following a route: on the route line when the fix is close to it and going
+// its way (GPS wander of a few tens of metres doesn't put the car in the field next to the road). Only the
+// drawing: the off-route check still uses the real fix.
+function onRouteLine(p) {
+  const rt = state.route; if (!rt || state.speed < 2 || state.gpsSuspect) return p;
+  let best = null;
+  for (let i = Math.max(0, state.progress - 3); i < Math.min(rt.shape.length - 1, state.progress + 60); i++) {
+    const pr = projectOnSeg(p, rt.shape[i], rt.shape[i + 1]);
+    if (!best || pr.d < best.d) best = { ...pr, i };
+  }
+  if (!best || best.d > Math.max(25, Math.min(60, offLimits().off * 0.8))) return p;
+  const a = rt.shape[best.i], b = rt.shape[best.i + 1];
+  if (Math.abs(angleDiff(state.heading, bearing(a, b))) > 50) return p;
+  return [a[0] + (b[0] - a[0]) * best.t, a[1] + (b[1] - a[1]) * best.t];
 }
 // Before rerouting: which road is the car really on? (bin/hu_match.py, from the last ~20 s of fixes.) A fix
 // that jumped onto the frontage road next to the highway is put back on the main lanes: still on the route
@@ -1389,7 +1412,7 @@ async function btQuickPaint() {
   const busy = r.busy, steps = { looking: 'set.bt_looking', pairing: 'set.bt_pairing', disconnecting: 'set.bt_disconnecting', forgetting: 'set.bt_disconnecting', restarting: 'nav.bt_restarting' };
   $('btQuickInfo').textContent = r.available === false ? t('set.bt_no_bt')
     : busy && busy !== 'finding' ? t(steps[busy] || 'set.bt_connecting', { name: r.name || '' })
-    : r.error ? t('set.bt_failed', { name: r.name || '?', error: t({ pair: 'set.bt_err_pair', answer: 'set.bt_err_answer', gone: 'set.bt_err_gone', bt_off: 'set.bt_err_bt_off', permission: 'set.bt_err_permission', sound: 'set.bt_err_sound' }[r.error] || 'set.bt_err_other') })
+    : r.error ? t('set.bt_failed', { name: r.name || '?', error: t({ pair: 'set.bt_err_pair', answer: 'set.bt_err_answer', gone: 'set.bt_err_gone', bt_off: 'set.bt_err_bt_off', permission: 'set.bt_err_permission', sound: 'set.bt_err_sound', busy_other: 'set.bt_err_busy_other' }[r.error] || 'set.bt_err_other') })
     : (r.playing || []).length ? t('set.bt_playing', { name: r.playing.join(', ') }) : t('set.bt_not_connected');
   const dirBtn = (v, on) => `<button class="ghost dir${on ? ' on' : ''}" data-dir="${esc(v)}">${esc(t('nav.bt_directions'))}</button>`;
   // your phone first: its Bluetooth (calls, contacts) rebuilt with one tap when it dropped

@@ -46,7 +46,7 @@ def request(trail):
         if len(p) > 3 and p[3] is not None: accs.append(float(p[3]))
     acc = max(8.0, min(40.0, sorted(accs)[len(accs) // 2] if accs else 15.0))
     return {"shape": pts, "costing": "auto", "shape_match": "map_snap",
-            "trace_options": {"gps_accuracy": acc, "search_radius": max(50.0, acc * 3)},
+            "trace_options": {"gps_accuracy": acc, "search_radius": min(100.0, max(50.0, acc * 3))},   # (Valhalla's limit: 100 m)
             "filters": {"attributes": ATTRS, "action": "include"}}
 
 def match(actor, trail):

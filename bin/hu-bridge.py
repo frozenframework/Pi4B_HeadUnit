@@ -1267,7 +1267,7 @@ def audio_apply():
     if not AUDIO_ROUTE: voices.play_cmd = narrator_cmd(s); return {}
     r = router.apply(car_too=bool(s.get("btCarToo")), driver=s.get("btDriver") or "car", mic=s.get("mic") or "auto")
     voices.play_cmd = narrator_cmd(s)
-    try: r["streams"] = router.volumes(mixer_levels(s))
+    try: r["streams"] = router.volumes(mixer_levels(s)); master_sync(r.get("car"))
     except Exception as e: log.warning("audio: volumes: %s", e)
     _bt["route"] = r
     return r
@@ -1276,6 +1276,19 @@ def audio_apply():
 MIXER_DEFAULT = {"music": 100, "narrator": 100, "calls": 100}
 def mixer_levels(s=None):
     return {**MIXER_DEFAULT, **((s or settings()).get("mixer") or {})}
+
+def master_sync(car, value=None):
+    """Master the same at every start and on every output (bin/hu_audio_route.py outputs_level): the saved
+    level; Hudiy's own volume buttons (the default output changed since we set it) become the new saved level."""
+    s = settings(); saved = (s.get("mixer") or {}).get("master")
+    if value is not None: saved = value
+    else:
+        now, before = router.outputs_level(None, car)                     # (reads only, and the headphones at 100 %)
+        if now is not None and (saved is None or (before is not None and abs(now - before) > 1)): saved = now
+    if saved != (s.get("mixer") or {}).get("master"):
+        s["mixer"] = {**(s.get("mixer") or {}), "master": saved}; write_json(USER_DIR / "settings.json", s)
+    router.outputs_level(saved, car)
+    return saved
 
 def narrator_cmd(s=None):
     """The map's voice: pw-play to the driver's headphones when there are; its level (the Narrator slider)
@@ -1288,13 +1301,15 @@ async def mixer_api(request):
     (the same as Hudiy's volume buttons); the others are kept in Settings and set on every stream of that kind."""
     loop = asyncio.get_running_loop()
     if request.method == "GET":
-        master = await loop.run_in_executor(None, router.master) if AUDIO_ROUTE else None
-        return web.json_response({"master": master, **mixer_levels()})
+        lv = mixer_levels()
+        master = lv.get("master")
+        if master is None and AUDIO_ROUTE: master = await loop.run_in_executor(None, router.master)
+        return web.json_response({**lv, "master": master})
     body = await request.json(); key = body.get("key")
     try: value = max(0, min(100, int(round(float(body.get("value"))))))
     except (TypeError, ValueError): return web.json_response({"ok": False, "error": "value"}, status=400)
     if key == "master":
-        if AUDIO_ROUTE: await loop.run_in_executor(None, router.master, value)
+        if AUDIO_ROUTE: await loop.run_in_executor(None, lambda: master_sync((_bt["route"] or {}).get("car"), value))
     elif key in MIXER_DEFAULT:
         s = settings(); s["mixer"] = {**mixer_levels(s), key: value}; write_json(USER_DIR / "settings.json", s)
         voices.play_cmd = narrator_cmd(s)

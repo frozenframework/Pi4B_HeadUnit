@@ -46,6 +46,31 @@ assert sorted(c[2] for c in calls if c[:2] == ["wpctl", "set-volume"]) == ["60",
 assert r.master() == 62 and r.master(140) == 100 and ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "1.00"] in calls and ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0"] in calls
 print("2) each stream set to its channel's level once (and again when it changes); Master on the default output, unmuted")
 
+# outputs: the headphones' own output at 100 % once per connection; everyone's output and the car's at Master
+OBJS2 = OBJS + [node(80, "bluez_output.AA_BB.1", "Audio/Sink", **{"api.bluez5.address": "AA:BB"}), node(81, "hu_all", "Audio/Sink"),
+                {"type": "PipeWire:Interface:Metadata", "props": {"metadata.name": "default"},
+                 "metadata": [{"subject": 0, "key": "default.audio.sink", "value": {"name": "hu_all"}}]}]
+vols = {"81": 0.57}
+def run2(cmd, **kw):
+    calls.append(cmd)
+    if cmd[0] == "pw-dump": out = json.dumps(OBJS2)
+    elif cmd[:2] == ["wpctl", "get-volume"]: out = f"Volume: {vols.get(cmd[2], 0.31):.2f}\n"
+    else: out = ""
+    if cmd[:2] == ["wpctl", "set-volume"]: vols[cmd[2]] = float(cmd[3])
+    return subprocess.CompletedProcess(cmd, 0, out, "")
+r2 = A.Router(T / "r2.json", T, wp_conf_dir=T / "wp", run=run2, popen=lambda *a, **k: None)
+calls.clear(); now, before = r2.outputs_level(None, "hudiy_equalizer_sink")
+assert (now, before) == (57, None) and ["wpctl", "set-volume", "80", "1.00"] in calls and not any(c[:3] == ["wpctl", "set-volume", "81"] for c in calls)
+calls.clear(); r2.outputs_level(70, "hudiy_equalizer_sink")
+sets = {c[2]: c[3] for c in calls if c[:2] == ["wpctl", "set-volume"]}
+assert sets == {"81": "0.70", "47": "0.70"}, sets                     # (the headphones already at 100 %: once)
+vols["81"] = 0.85                                                      # Hudiy's own volume button
+assert r2.outputs_level(None, "hudiy_equalizer_sink") == (85, 70), "a change Hudiy made shows up"
+br = (ROOT / "bin/hu-bridge.py").read_text()
+ms = br[br.index("def master_sync"):br.index("def narrator_cmd")]
+assert "abs(now - before) > 1" in ms and "router.outputs_level(saved, car)" in ms and "master_sync(r.get(\"car\"))" in br
+print("2b) the headphones' own volume at 100 % per connection, everyone's and the car's output at the saved Master; Hudiy's buttons become the new Master")
+
 br = (ROOT / "bin/hu-bridge.py").read_text()
 assert 'voices.gain = (mixer_levels(s)["narrator"] / 100) ** 3' in br and "--volume" not in br and 'add_route("*", "/api/mixer", mixer_api)' in br and "router.volumes(mixer_levels(s))" in br
 nav = (ROOT / "apps/nav/nav.js").read_text(); html = (ROOT / "apps/nav/index.html").read_text()

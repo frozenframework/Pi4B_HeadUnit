@@ -34,4 +34,6 @@ assert 'if not _phone["was"].get(a): continue' in w and 'restart=False' in w and
 assert '"phone"' in br[br.index("async def bt_speaker_api"):br.index("async def mics_api")] and '"phones": phones' in br
 nav = (ROOT / "apps/nav/nav.js").read_text(); assert 'data-bt="phone"' in nav and "nav.phone_reconnect" in nav
 print("2) a phone that was connected this start and dropped is tried again after 45 s, every 90 s, 6 times; the Sound panel's Reconnect")
+assert B.friendly("org.bluez.Error.Failed: br-connection-create-socket") == "busy_other" and B.friendly("br-connection-page-timeout") == "answer"
+print("3) a headset still playing from another device (BlueZ can't pick its audio endpoint) gets its own message")
 print("phone reconnect: all tests passed")

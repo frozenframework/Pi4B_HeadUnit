@@ -112,7 +112,7 @@ function switches() {
 const BT_STEPS = { starting: 'set.bt_connecting', looking: 'set.bt_looking', pairing: 'set.bt_pairing', connecting: 'set.bt_connecting', sound: 'set.bt_connecting',
                    reconnecting: 'set.bt_connecting', disconnecting: 'set.bt_disconnecting', forgetting: 'set.bt_disconnecting' };
 const BT_ERR = { pair: 'set.bt_err_pair', answer: 'set.bt_err_answer', gone: 'set.bt_err_gone', bt_off: 'set.bt_err_bt_off',
-                 permission: 'set.bt_err_permission', sound: 'set.bt_err_sound' };
+                 permission: 'set.bt_err_permission', sound: 'set.bt_err_sound', busy_other: 'set.bt_err_busy_other' };
 let btDevices = [], btAll = false;
 const btRow = (d, r, busy) => `<div class="opt"><div><b>${esc(d.name)}</b><div class="sub">${esc(
     d.connected ? t(r.driver === d.address ? 'set.bt_state_driver' : 'set.bt_state_on') : d.saved ? t('set.bt_state_off')

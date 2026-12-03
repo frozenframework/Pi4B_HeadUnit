@@ -526,7 +526,8 @@
   "nav.bt_restarting": "Restarting Bluetooth…",
   "nav.phone_on": "Phone · connected (calls, contacts)",
   "nav.phone_off": "Phone · not connected",
-  "nav.phone_reconnect": "Reconnect"
+  "nav.phone_reconnect": "Reconnect",
+  "set.bt_err_busy_other": "it's playing from another device (your phone?): disconnect it there, or put it in pairing mode, then Connect"
  },
  "es": {
   "common.back": "Atrás",
@@ -1054,7 +1055,8 @@
   "nav.bt_restarting": "Reiniciando Bluetooth…",
   "nav.phone_on": "Teléfono · conectado (llamadas, contactos)",
   "nav.phone_off": "Teléfono · no conectado",
-  "nav.phone_reconnect": "Reconectar"
+  "nav.phone_reconnect": "Reconectar",
+  "set.bt_err_busy_other": "está reproduciendo desde otro dispositivo (¿su teléfono?): desconéctelo allí o póngalo en modo de emparejamiento y luego Conectar"
  },
  "zh": {
   "common.back": "返回",
@@ -1603,7 +1605,8 @@
   "nav.bt_restarting": "正在重启蓝牙…",
   "nav.phone_on": "手机 · 已连接（通话、联系人）",
   "nav.phone_off": "手机 · 未连接",
-  "nav.phone_reconnect": "重新连接"
+  "nav.phone_reconnect": "重新连接",
+  "set.bt_err_busy_other": "它正在播放另一台设备（您的手机？）的声音：先在那边断开，或让它进入配对模式，然后点连接"
  },
  "tl": {
   "common.back": "Bumalik",
@@ -2152,7 +2155,8 @@
   "nav.bt_restarting": "Nire-restart ang Bluetooth…",
   "nav.phone_on": "Telepono · nakakonekta (tawag, contacts)",
   "nav.phone_off": "Telepono · hindi nakakonekta",
-  "nav.phone_reconnect": "Ikonekta ulit"
+  "nav.phone_reconnect": "Ikonekta ulit",
+  "set.bt_err_busy_other": "nagpe-play ito mula sa ibang device (ang telepono mo?): i-disconnect doon, o ilagay sa pairing mode, saka Ikonekta"
  },
  "vi": {
   "common.back": "Quay lại",
@@ -2680,7 +2684,8 @@
   "nav.bt_restarting": "Đang khởi động lại Bluetooth…",
   "nav.phone_on": "Điện thoại · đã kết nối (cuộc gọi, danh bạ)",
   "nav.phone_off": "Điện thoại · chưa kết nối",
-  "nav.phone_reconnect": "Kết nối lại"
+  "nav.phone_reconnect": "Kết nối lại",
+  "set.bt_err_busy_other": "nó đang phát từ thiết bị khác (điện thoại của bạn?): ngắt kết nối ở đó hoặc bật chế độ ghép đôi, rồi Kết nối"
  },
  "ar": {
   "common.back": "رجوع",
@@ -3208,7 +3213,8 @@
   "nav.bt_restarting": "جارٍ إعادة تشغيل البلوتوث…",
   "nav.phone_on": "الهاتف · متصل (مكالمات، جهات اتصال)",
   "nav.phone_off": "الهاتف · غير متصل",
-  "nav.phone_reconnect": "إعادة الاتصال"
+  "nav.phone_reconnect": "إعادة الاتصال",
+  "set.bt_err_busy_other": "إنه يشغّل من جهاز آخر (هاتفك؟): افصله هناك أو ضعه في وضع الاقتران، ثم اتصال"
  },
  "fr": {
   "common.back": "Retour",
@@ -3736,7 +3742,8 @@
   "nav.bt_restarting": "Redémarrage du Bluetooth…",
   "nav.phone_on": "Téléphone · connecté (appels, contacts)",
   "nav.phone_off": "Téléphone · non connecté",
-  "nav.phone_reconnect": "Reconnecter"
+  "nav.phone_reconnect": "Reconnecter",
+  "set.bt_err_busy_other": "il joue depuis un autre appareil (votre téléphone ?) : déconnectez-le là-bas ou mettez-le en mode appairage, puis Connecter"
  },
  "ko": {
   "common.back": "뒤로",
@@ -4264,7 +4271,8 @@
   "nav.bt_restarting": "블루투스 다시 시작 중…",
   "nav.phone_on": "휴대폰 · 연결됨(통화, 연락처)",
   "nav.phone_off": "휴대폰 · 연결 안 됨",
-  "nav.phone_reconnect": "다시 연결"
+  "nav.phone_reconnect": "다시 연결",
+  "set.bt_err_busy_other": "다른 기기(휴대폰?)에서 재생 중입니다: 그쪽에서 연결을 끊거나 페어링 모드로 한 뒤 연결하세요"
  },
  "pt": {
   "common.back": "Voltar",
@@ -4792,7 +4800,8 @@
   "nav.bt_restarting": "Reiniciando o Bluetooth…",
   "nav.phone_on": "Celular · conectado (chamadas, contatos)",
   "nav.phone_off": "Celular · não conectado",
-  "nav.phone_reconnect": "Reconectar"
+  "nav.phone_reconnect": "Reconectar",
+  "set.bt_err_busy_other": "está tocando de outro aparelho (seu celular?): desconecte lá ou coloque em modo de pareamento e depois Conectar"
  },
  "hi": {
   "common.back": "वापस",
@@ -5320,6 +5329,7 @@
   "nav.bt_restarting": "ब्लूटूथ फिर से शुरू हो रहा है…",
   "nav.phone_on": "फ़ोन · जुड़ा है (कॉल, संपर्क)",
   "nav.phone_off": "फ़ोन · जुड़ा नहीं",
-  "nav.phone_reconnect": "फिर से जोड़ें"
+  "nav.phone_reconnect": "फिर से जोड़ें",
+  "set.bt_err_busy_other": "यह किसी दूसरे डिवाइस (आपका फ़ोन?) से चल रहा है: वहाँ डिस्कनेक्ट करें या पेयरिंग मोड में डालें, फिर जोड़ें"
  }
 }

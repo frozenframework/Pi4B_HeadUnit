@@ -197,6 +197,7 @@ class Router:
         self.voice_target, self.lead = None, 0.0
         self.pinned, self.aimed = {}, {}        # node id -> what we set target.object to
         self.vol_set = {}                       # stream id -> the level we set (the Sound panel's mixer)
+        self.sink_set = {}                      # output id -> the level we set (Master and the stages behind it)
         self.watch = None                       # a PwWatch (the bridge starts one): no pw-dump per look
         try: self.state = json.loads(self.state_file.read_text())
         except (OSError, ValueError): self.state = {}
@@ -299,6 +300,38 @@ class Router:
         for i in list(self.vol_set):
             if i not in seen: del self.vol_set[i]
         return out
+
+    def outputs_level(self, master, car):
+        """The volume stages behind Master, the same at every start:
+          - each Bluetooth headphone's own output at 100 % once per connection (it comes back at whatever it
+            had last - 31 % after one start - so the same Master was far quieter in the earbuds);
+          - everyone's output (hu_all) and the car's output both at Master (Hudiy's buttons change only the
+            one that's the default at that moment).
+        -> (default output's level now, the level set on it before) to tell Hudiy's own buttons apart."""
+        s = self.snapshot()
+        dflt = s.by_name(s.default("sink") or "")
+        now = self._get(dflt["id"]) if dflt else None
+        before = self.sink_set.get(dflt["id"]) if dflt else None
+        seen = set()
+        def setv(node, v):
+            seen.add(node["id"])
+            if self.sink_set.get(node["id"]) == v: return
+            self.run(["wpctl", "set-volume", str(node["id"]), f"{v / 100:.2f}"], capture_output=True, timeout=10)
+            self.run(["wpctl", "set-mute", str(node["id"]), "0"], capture_output=True, timeout=10)
+            self.sink_set[node["id"]] = v
+        for n in s.bt_sinks(): setv(n, 100)
+        if master is not None:
+            for name in (ALL, car):
+                node = s.by_name(name or "")
+                if node and node["id"] not in seen: setv(node, int(master))
+        for i in list(self.sink_set):
+            if i not in s.nodes: del self.sink_set[i]
+        return now, before
+
+    def _get(self, node_id):
+        r = self.run(["wpctl", "get-volume", str(node_id)], capture_output=True, text=True, timeout=10)
+        m = re.search(r"Volume:\s*([0-9.]+)", r.stdout or "")
+        return round(float(m.group(1)) * 100) if m else None
 
     def master(self, value=None):
         """The whole head unit's volume (the default output, as Hudiy's volume buttons): read, or set (0-100)."""

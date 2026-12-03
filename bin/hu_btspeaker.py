@@ -23,6 +23,7 @@ HFP_AG = "0000111f-0000-1000-8000-00805f9b34fb"       # a phone's hands-free sid
 AUDIO_ICONS = {"audio-card", "audio-headset", "audio-headphones", "audio-speakers"}
 ERRORS = {  # BlueZ error -> a code Settings words for a driver
     "AuthenticationFailed": "pair", "AuthenticationRejected": "pair", "AuthenticationCanceled": "pair",
+    "br-connection-create-socket": "busy_other", "Unable to select SEP": "busy_other",   # (before "br-connection")
     "ConnectionAttemptFailed": "answer", "Page Timeout": "answer", "Host is down": "answer",
     "Timeout": "answer", "timed out": "answer", "br-connection": "answer", "DoesNotExist": "gone",
     "NotReady": "bt_off", "AccessDenied": "permission", "Permission denied": "permission",
