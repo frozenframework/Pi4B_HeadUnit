@@ -18,7 +18,7 @@ p.set(30); assert (ch / "duty_cycle").read_text() == "12000"
 print("2) the Pi's PWM channel 1 (GPIO19) at 25 kHz through sysfs")
 
 class Tach:
-    def __init__(s, seq): s.seq = list(seq)
+    def __init__(s, seq): s.seq = list(seq); s.seen = True
     def rpm(s): return s.seq.pop(0)
 class Clock:
     t = 0.0
@@ -32,8 +32,12 @@ def sleep(s): clock.t += s
 F.run({}, P(), Tach([900] * 6 + [0] * 20), temp=lambda: next(temps), sleep=sleep, clock=clock, status=str(st), loops=6)
 assert duties == [30, 37, 100], duties                  # (41 C: no change; 52 -> 37; 52.5 -> 39: under 3 % - kept; 75 -> 100)
 s = json.loads(st.read_text()); assert s["duty"] == 100 and s["rpm"] == 900 and s["ok"] is True
-F.run({}, P(), Tach([0] * 20), temp=lambda: next(temps), sleep=sleep, clock=clock, status=str(st), loops=15)
+t2 = Tach([0] * 20); t2.seen = True                    # (a fan that turned before)
+F.run({}, P(), t2, temp=lambda: next(temps), sleep=sleep, clock=clock, status=str(st), loops=15)
 s = json.loads(st.read_text()); assert s["ok"] is False and "not spinning" in s["why"], s
+t3 = Tach([0] * 20); t3.seen = False                   # no fan wired at all: said so, not an alarm
+F.run({}, P(), t3, temp=lambda: 45, sleep=sleep, clock=clock, status=str(st), loops=15)
+s = json.loads(st.read_text()); assert s["ok"] is None and "no fan seen" in s["why"], s
 print("3) small changes skipped; the tach read back; a fan that stops while asked to turn is reported")
 
 boot = T / "boot"; boot.mkdir(); (boot / "config.txt").write_text("[all]\n")

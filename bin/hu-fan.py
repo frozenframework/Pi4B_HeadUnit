@@ -62,15 +62,16 @@ class PWM:
         self._w("duty_cycle", str(int(PERIOD_NS * max(0, min(100, pct)) / 100)))
 
 class Tach:
-    """Counts the fan's tach pulses (falling edges) on a GPIO with the pull-up on."""
+    """Counts the fan's tach pulses on a GPIO with the pull-up on (one edge per pulse)."""
     def __init__(self, gpio):
         from gpiozero import DigitalInputDevice
-        self.n = 0; self.at = time.monotonic()
+        self.n = 0; self.at = time.monotonic(); self.seen = False
         self.dev = DigitalInputDevice(gpio, pull_up=True)
         self.dev.when_deactivated = self._tick
     def _tick(self): self.n += 1
     def rpm(self):
         now = time.monotonic(); n, self.n = self.n, 0; dt = now - self.at; self.at = now
+        if n: self.seen = True
         return round(n / 2 / dt * 60) if dt > 0 else 0
 
 def read_temp(path="/sys/class/thermal/thermal_zone0/temp"):
@@ -92,11 +93,13 @@ def run(conf, pwm, tach=None, temp=read_temp, sleep=time.sleep, clock=time.monot
         if duty is None or abs(want - duty) >= 3 or want in (minimum, 100) and want != duty:
             pwm.set(want); duty = want
         rpm = tach.rpm() if tach else None
-        if tach and duty >= 30 and rpm == 0: stalled_since = stalled_since or clock()
+        seen = bool(tach and getattr(tach, "seen", True))    # (a tach that never pulsed: no fan wired, or no tach wire)
+        if seen and duty >= 30 and rpm == 0: stalled_since = stalled_since or clock()
         else: stalled_since = None
-        ok = None if not tach else not (stalled_since and clock() - stalled_since > 60)
-        write_status(status, {"temp": t, "duty": duty, "rpm": rpm, "ok": ok, "at": int(time.time()),
-                              "why": "not spinning (check its 12 V, ground and tach wire)" if ok is False else None})
+        ok = None if not seen else not (stalled_since and clock() - stalled_since > 60)
+        why = "not spinning (check its 12 V, ground and tach wire)" if ok is False else \
+              "no fan seen on the tach wire (none wired, or its green wire isn't connected)" if tach and not seen else None
+        write_status(status, {"temp": t, "duty": duty, "rpm": rpm, "ok": ok, "at": int(time.time()), "why": why})
         sleep(every)
 
 def main():
@@ -105,7 +108,10 @@ def main():
         print("fan: off in headunit.conf (FAN=0)"); return
     gpio = int(conf.get("FAN_GPIO", 19)); tach_gpio = conf.get("FAN_TACH_GPIO", "6")
     if gpio not in CHANNEL: sys.exit(f"fan: FAN_GPIO={gpio} has no PWM channel (use 12, 13, 18 or 19)")
-    pwm = PWM(CHANNEL[gpio])
+    try: pwm = PWM(CHANNEL[gpio])
+    except (FileNotFoundError, OSError) as e:          # the overlay loads at the next start (right after an update): wait for it
+        write_status("/run/headunit-fan.json", {"ok": None, "why": f"PWM not available yet: {e}", "at": int(time.time())})
+        print(f"fan: {e}", flush=True); return            # (exit 0: no restart loop; the next start has the overlay)
     tach = None
     if tach_gpio and tach_gpio != "none":
         try: tach = Tach(int(tach_gpio))

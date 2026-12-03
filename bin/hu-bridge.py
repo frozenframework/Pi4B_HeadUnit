@@ -245,6 +245,11 @@ async def gps_stream(request):
 _actor = None
 _actor_mtime = 0
 _actor_lock = threading.Lock()
+_valhalla = threading.Lock()        # one Valhalla call at a time: its Actor isn't made to be used from two threads at once
+def one_at_a_time(fn):
+    def run(*a, **k):
+        with _valhalla: return fn(*a, **k)
+    return run
 
 def get_actor():
     global _actor, _actor_mtime
@@ -481,7 +486,7 @@ def routing_prepare():
         if actor is None: return
         lat, lon, _ = sun_position()                        # GPS / last position / Home / time zone
         try:
-            actor.route(json.dumps({"locations": [{"lat": lat, "lon": lon}, {"lat": lat + 0.03, "lon": lon + 0.03}], "costing": "auto"}))
+            with _valhalla: actor.route(json.dumps({"locations": [{"lat": lat, "lon": lon}, {"lat": lat + 0.03, "lon": lon + 0.03}], "costing": "auto"}))
         except Exception:
             pass                                            # nothing routable there: the router is loaded anyway
         log.info("routing ready in %.1f s", time.time() - t); usage("routing_warm", ms=int((time.time() - t) * 1000))
@@ -531,7 +536,7 @@ async def route(request):
     body = await request.json()
     t0 = time.time()
     try:
-        out = await asyncio.get_running_loop().run_in_executor(None, do_route, body)
+        out = await asyncio.get_running_loop().run_in_executor(None, one_at_a_time(do_route), body)
     except Exception as e:
         out = {"error": "route_failed", "message": str(e)[:300]}
     usage("route", ms=int((time.time() - t0) * 1000), ok="error" not in out, style=out.get("style"),
@@ -548,7 +553,7 @@ def do_match(body):
 
 async def match(request):
     body = await request.json(); t0 = time.time()
-    try: out = await asyncio.get_running_loop().run_in_executor(None, do_match, body)
+    try: out = await asyncio.get_running_loop().run_in_executor(None, one_at_a_time(do_match), body)
     except Exception as e: out = {"ok": False, "why": "error", "message": str(e)[:200]}
     usage("match", ms=int((time.time() - t0) * 1000), ok=bool(out.get("ok")), why=out.get("why"), off_m=out.get("off_m"), road_m=out.get("road_m"),
           **({"msg": out["message"][:120]} if out.get("why") == "error" else {}))   # (no positions)
@@ -558,7 +563,7 @@ async def route_options(request):
     body = await request.json()
     t0 = time.time()
     try:
-        out = await asyncio.get_running_loop().run_in_executor(None, do_route_options, body)
+        out = await asyncio.get_running_loop().run_in_executor(None, one_at_a_time(do_route_options), body)
     except Exception as e:
         out = {"error": "route_failed", "message": str(e)[:300]}
     usage("route_options", ms=int((time.time() - t0) * 1000), ok="error" not in out, n=len(out.get("options", [])))
@@ -1277,7 +1282,7 @@ MIXER_DEFAULT = {"music": 100, "narrator": 100, "calls": 100}
 def mixer_levels(s=None):
     return {**MIXER_DEFAULT, **((s or settings()).get("mixer") or {})}
 
-def master_sync(car, value=None):
+def master_sync(car, value=None, save=True):
     """Master the same at every start and on every output (bin/hu_audio_route.py outputs_level): the saved
     level; Hudiy's own volume buttons (the default output changed since we set it) become the new saved level."""
     s = settings(); saved = (s.get("mixer") or {}).get("master")
@@ -1285,7 +1290,7 @@ def master_sync(car, value=None):
     else:
         now, before = router.outputs_level(None, car)                     # (reads only, and the headphones at 100 %)
         if now is not None and (saved is None or (before is not None and abs(now - before) > 1)): saved = now
-    if saved != (s.get("mixer") or {}).get("master"):
+    if save and saved != (s.get("mixer") or {}).get("master"):
         s["mixer"] = {**(s.get("mixer") or {}), "master": saved}; write_json(USER_DIR / "settings.json", s)
     router.outputs_level(saved, car)
     return saved
@@ -1308,10 +1313,12 @@ async def mixer_api(request):
     body = await request.json(); key = body.get("key")
     try: value = max(0, min(100, int(round(float(body.get("value"))))))
     except (TypeError, ValueError): return web.json_response({"ok": False, "error": "value"}, status=400)
+    final = bool(body.get("final"))                      # (dragging: applied at once, saved to the SD card once, at the end)
     if key == "master":
-        if AUDIO_ROUTE: await loop.run_in_executor(None, lambda: master_sync((_bt["route"] or {}).get("car"), value))
+        if AUDIO_ROUTE: await loop.run_in_executor(None, lambda: master_sync((_bt["route"] or {}).get("car"), value, save=final))
     elif key in MIXER_DEFAULT:
-        s = settings(); s["mixer"] = {**mixer_levels(s), key: value}; write_json(USER_DIR / "settings.json", s)
+        s = settings(); s["mixer"] = {**mixer_levels(s), key: value}
+        if final: write_json(USER_DIR / "settings.json", s)
         voices.play_cmd = narrator_cmd(s)
         if AUDIO_ROUTE: await loop.run_in_executor(None, router.volumes, s["mixer"])
     else:
@@ -1913,6 +1920,7 @@ def hudiy_hotspot_guard():
         usage("hudiy_hotspot_off", ok=r.returncode == 0)
 
 async def on_start(app):
+    voices.play_cmd = narrator_cmd()                    # (the Narrator level from the first prompt, before the sound routing starts)
     app["gps"] = asyncio.create_task(gps.run())
     app["media"] = asyncio.create_task(media_watch(app))
     app["export"] = asyncio.create_task(export_watch(app))
