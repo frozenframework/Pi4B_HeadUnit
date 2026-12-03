@@ -550,7 +550,8 @@ async def match(request):
     body = await request.json(); t0 = time.time()
     try: out = await asyncio.get_running_loop().run_in_executor(None, do_match, body)
     except Exception as e: out = {"ok": False, "why": "error", "message": str(e)[:200]}
-    usage("match", ms=int((time.time() - t0) * 1000), ok=bool(out.get("ok")), why=out.get("why"), off_m=out.get("off_m"))   # (no positions)
+    usage("match", ms=int((time.time() - t0) * 1000), ok=bool(out.get("ok")), why=out.get("why"), off_m=out.get("off_m"), road_m=out.get("road_m"),
+          **({"msg": out["message"][:120]} if out.get("why") == "error" else {}))   # (no positions)
     return web.json_response(out)
 
 async def route_options(request):
@@ -1277,9 +1278,10 @@ def mixer_levels(s=None):
     return {**MIXER_DEFAULT, **((s or settings()).get("mixer") or {})}
 
 def narrator_cmd(s=None):
-    """The map's voice: pw-play at the Narrator level, to the driver's headphones when there are."""
-    v = mixer_levels(s)["narrator"] / 100
-    return ["pw-play", f"--volume={v:.2f}", *([f"--target={router.voice_target}"] if router.voice_target else []), "-"]
+    """The map's voice: pw-play to the driver's headphones when there are; its level (the Narrator slider)
+    goes into the samples themselves (hu_voice.scale_wav), on the same curve as PipeWire's volumes."""
+    voices.gain = (mixer_levels(s)["narrator"] / 100) ** 3
+    return ["pw-play", *([f"--target={router.voice_target}"] if router.voice_target else []), "-"]
 
 async def mixer_api(request):
     """GET: {master, music, narrator, calls} (0-100). POST {key, value}: master is the head unit's volume
@@ -1322,6 +1324,11 @@ def bt_job(op, address=None):
         elif op == "forget":
             _bt["busy"] = "forgetting"; speakers.forget(address); bt_save(remove=address)
             usage("bt_speaker", op="forget")
+        elif op == "phone":                                   # Reconnect phone (Sound panel)
+            _bt.update(busy="connecting", name=next((p["name"] for p in speakers.phones() if p["address"] == address), address))
+            ok = speakers.reconnect_phone(address, progress=lambda step: _bt.update(busy=step))
+            usage("phone_reconnect", how="tap", ok=ok)
+            if not ok: raise RuntimeError("Host is down")
         audio_apply()
     except Exception as e:
         code = "sound" if str(e) == "no_sink" else hu_btspeaker.friendly(e)
@@ -1334,7 +1341,7 @@ async def bt_speaker_api(request):
     loop = asyncio.get_running_loop()
     if request.method == "POST":
         body = await request.json(); op = body.get("op"); address = str(body.get("address") or "").upper()
-        if op not in ("find", "connect", "disconnect", "forget") or (op != "find" and not re.fullmatch(r"([0-9A-F]{2}:){5}[0-9A-F]{2}", address)):
+        if op not in ("find", "connect", "disconnect", "forget", "phone") or (op != "find" and not re.fullmatch(r"([0-9A-F]{2}:){5}[0-9A-F]{2}", address)):
             return web.json_response({"ok": False, "error": "bad_request"}, status=400)
         if _bt["busy"]: return web.json_response({"ok": False, "error": "busy"})
         _bt["busy"] = "starting"; loop.run_in_executor(None, bt_job, op, address or None)
@@ -1352,13 +1359,15 @@ async def bt_speaker_api(request):
     shown = [{k: d[k] for k in ("address", "name", "paired", "connected", "audio")} | {"new": not d["paired"], "saved": d["address"] in mine}
              for d in devs]
     by = {d["address"]: d for d in shown}
+    try: phones = await loop.run_in_executor(None, speakers.phones) if path else []
+    except Exception: phones = []
     yours = [{"address": d["address"], "name": by.get(d["address"], {}).get("name") or d["name"],
               "connected": bool(by.get(d["address"], {}).get("connected")), "paired": bool(by.get(d["address"], {}).get("paired"))} for d in saved]
     return web.json_response({"available": bool(path), "powered": powered, "busy": _bt["busy"], "name": _bt["name"],
                               "error": _bt["error"], "saved": saved, "auto": s.get("btSpeakerAuto", True),
                               "playing": [d["name"] for d in shown if d["connected"] and d["saved"]], "devices": shown,
                               "searched": _bt["searched"], "yours": yours, "driver": s.get("btDriver") or "car", "carToo": bool(s.get("btCarToo")),
-                              "lowDelay": s.get("btLowDelay", True), "route": _bt["route"]})
+                              "lowDelay": s.get("btLowDelay", True), "route": _bt["route"], "phones": phones})
 
 async def mics_api(request):
     """Settings > Sound > Microphone: the microphones there are, and the one in use."""
@@ -1374,6 +1383,32 @@ async def low_delay_changed(on):
         p = await asyncio.create_subprocess_exec("systemctl", "--user", "restart", "wireplumber",
                                                  stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
         await p.wait(); usage("bt_low_delay", on=on)
+
+_phone = {"was": {}, "lost": {}, "tries": {}, "last": 0.0}
+async def phone_watch(loop):
+    """A phone that was connected this start and dropped (the Bluetooth link broke, e.g. after the radio
+    garbled frames) is brought back by itself: after PHONE_LOST_S s, every PHONE_RETRY_S s, PHONE_TRIES
+    times (Hudiy tries once; the Pi's Bluetooth sometimes needs the link rebuilt, or itself restarted).
+    Each try is short - a phone in the car answers in a second or two."""
+    if _bt["busy"] or time.monotonic() - _phone["last"] < float(C("PHONE_CHECK_S", "15")): return
+    _phone["last"] = now = time.monotonic()
+    for p in await loop.run_in_executor(None, speakers.phones):
+        a = p["address"]
+        if p["connected"]:
+            _phone["was"][a] = True; _phone["lost"].pop(a, None); _phone["tries"].pop(a, None); continue
+        if not _phone["was"].get(a): continue                                  # (not one that was here this start)
+        lost = _phone["lost"].setdefault(a, now); n = _phone["tries"].get(a, 0)
+        if now - lost < float(C("PHONE_LOST_S", "45")) or n >= int(C("PHONE_TRIES", "6")): continue
+        if n and now - lost < n * float(C("PHONE_RETRY_S", "90")): continue
+        _phone["tries"][a] = n + 1
+        _bt.update(busy="connecting", name=p["name"])
+        try:
+            ok = await loop.run_in_executor(None, lambda: speakers.reconnect_phone(a, progress=lambda step: _bt.update(busy=step), restart=False))
+            log.info("bluetooth: %s %s", p["name"], "reconnected" if ok else "not reconnected"); usage("phone_reconnect", how="auto", ok=ok, n=n + 1)
+        except Exception as e:
+            log.info("bluetooth: %s not reconnected (%s)", p["name"], e); usage("phone_reconnect", how="auto", ok=False, n=n + 1)
+        finally:
+            _bt["busy"] = None
 
 async def bt_speaker_watch():
     """Every few seconds: the sound where Settings says (audio_apply); and the saved headphones /
@@ -1403,6 +1438,8 @@ async def bt_speaker_watch():
                 last_apply = time.monotonic(); await loop.run_in_executor(None, audio_apply)
         except Exception as e:
             log.warning("audio: %s", e)
+        try: await phone_watch(loop)
+        except Exception as e: log.warning("bluetooth: phone: %s", e)
         every = float(C("BT_RETRY_S", "30")) if time.monotonic() - started < 300 else 120
         s = settings()
         if shutil.which(C("BUSCTL", "busctl")) and s.get("btSpeakerAuto", True) and not _bt["busy"] and time.monotonic() - last_try >= every \

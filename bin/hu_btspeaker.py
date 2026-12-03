@@ -19,6 +19,7 @@ import json, re, subprocess, time
 import hu_bluez
 
 A2DP_SINK = "0000110b-0000-1000-8000-00805f9b34fb"
+HFP_AG = "0000111f-0000-1000-8000-00805f9b34fb"       # a phone's hands-free side
 AUDIO_ICONS = {"audio-card", "audio-headset", "audio-headphones", "audio-speakers"}
 ERRORS = {  # BlueZ error -> a code Settings words for a driver
     "AuthenticationFailed": "pair", "AuthenticationRejected": "pair", "AuthenticationCanceled": "pair",
@@ -40,6 +41,12 @@ def is_audio(d):
     if isinstance(d.get("Appearance"), int) and d["Appearance"] >> 6 in (0x21, 0x25): return True
     cls = d.get("Class") or 0
     return (cls >> 8) & 0x1F == 0x04 and (cls >> 2) & 0x3F not in (0x01, 0x02)   # audio/video, but not a phone headset-only
+
+def is_phone(d):
+    """A phone (it offers hands-free calling, calls itself a phone, or its device class is a phone)."""
+    if HFP_AG in [u.lower() for u in d.get("UUIDs") or []]: return True
+    if (d.get("Icon") or "") == "phone": return True
+    return ((d.get("Class") or 0) >> 8) & 0x1F == 0x02
 
 class Speakers:
     def __init__(self, run=subprocess.run, sleep=time.sleep, busctl="busctl", bluetoothctl="bluetoothctl",
@@ -75,7 +82,7 @@ class Speakers:
             v = {k: (x or {}).get("data") for k, x in d.items()}
             out.append({"address": v.get("Address") or "", "name": v.get("Alias") or v.get("Name") or v.get("Address") or "",
                         "paired": bool(v.get("Paired")), "connected": bool(v.get("Connected")), "trusted": bool(v.get("Trusted")),
-                        "audio": is_audio(v), "rssi": v.get("RSSI"), "path": path})
+                        "audio": is_audio(v), "phone": is_phone(v), "rssi": v.get("RSSI"), "path": path})
         return out
 
     def adapter(self):
@@ -160,6 +167,42 @@ class Speakers:
             if self.sink_for(address): return d["name"]
             self.sleep(0.5)
         raise RuntimeError("no_sink")
+
+    def phones(self):
+        """The paired phones: address, name, connected."""
+        return [{k: d[k] for k in ("address", "name", "connected")} for d in self.devices(fresh=True) if d["phone"] and d["paired"]]
+
+    def reconnect_phone(self, address, progress=lambda step: None, restart=True):
+        """The phone's Bluetooth link from scratch: disconnect, connect every profile again (calls, contacts,
+        music controls). Still not answering and restart: the head unit's Bluetooth switched off and on
+        (headphones reconnect after), then once more. -> True when it's connected."""
+        def connect():
+            d = self._dev(address)
+            try: self._bus("--timeout=30", "call", "org.bluez", d["path"], "org.bluez.Device1", "Connect", timeout=40)
+            except RuntimeError as e:
+                if "AlreadyConnected" not in str(e) and "InProgress" not in str(e): raise
+            for _ in range(10):
+                if self._dev(address)["connected"]: return True
+                self.sleep(1)
+            return False
+        d = self._dev(address)
+        if d["connected"]:
+            progress("disconnecting")
+            try: self._bus("call", "org.bluez", d["path"], "org.bluez.Device1", "Disconnect", timeout=20)
+            except RuntimeError: pass
+            self.sleep(2)
+        progress("connecting")
+        try:
+            if connect(): return True
+        except RuntimeError: pass
+        if not restart: return False
+        progress("restarting")                                    # the head unit's Bluetooth: off and on again
+        path, _ = self.adapter()
+        if path:
+            self._bus("set-property", "org.bluez", path, "org.bluez.Adapter1", "Powered", "b", "false"); self.sleep(2)
+            self._bus("set-property", "org.bluez", path, "org.bluez.Adapter1", "Powered", "b", "true"); self.sleep(3)
+        progress("connecting")
+        return connect()
 
     def disconnect(self, address):
         d = self._dev(address)

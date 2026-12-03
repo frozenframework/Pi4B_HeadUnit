@@ -38,6 +38,29 @@ def model_url(model, ext):
     fam, cc, name, q = m.groups()
     return MODEL_URL.format(fam=fam, code=f"{fam}_{cc}", name=name, q=q, model=model, ext=ext)
 
+def scale_wav(data, gain):
+    """The Narrator slider: a WAV's samples turned down (gain 0..1; 16-bit PCM). PipeWire's own stream
+    volume isn't used for this - WirePlumber puts back the last volume it saw for pw-play on every new
+    prompt, so the slider did nothing."""
+    if gain >= 0.999 or not data: return data
+    try:
+        with wave.open(io.BytesIO(data)) as w:
+            params, frames = w.getparams(), w.readframes(w.getnframes())
+    except (wave.Error, EOFError):
+        return data
+    if params.sampwidth != 2: return data
+    from array import array
+    import sys as _sys
+    a = array("h"); a.frombytes(frames)
+    if _sys.byteorder == "big": a.byteswap()
+    g = max(0.0, gain)
+    a = array("h", (int(x * g) for x in a))
+    if _sys.byteorder == "big": a.byteswap()
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setparams(params); w.writeframes(a.tobytes())
+    return out.getvalue()
+
 def shape_speech(chunks, rate, pause=0.22, volume=1.0, lead=0.12, tail=0.08, fade=0.008, peak=0.86):
     """Join sentence chunks (float32 arrays) into one natural-sounding line: soft edges, breaths between
     sentences, a little lead-in silence, one overall loudness."""
@@ -123,6 +146,7 @@ class Voices:
         self.builtin, self.data = Path(builtin), Path(data)
         self.user = self.data / "packs"; self.models = self.data / "models"; self.cache = self.data / "cache"
         self.play_cmd, self.espeak = list(play_cmd), espeak
+        self.gain = 1.0                                     # the Sound panel's Narrator level (scale_wav)
         self.lock = asyncio.Lock(); self.waiting = 0
         self._piper = {}; self._piper_lock = threading.Lock()
         self.downloads = {}        # model -> {"state": "downloading"|"ready"|"waiting"|"error", "pct": n}
@@ -368,6 +392,7 @@ class Voices:
                 loop = asyncio.get_running_loop()
                 data = what.read_bytes() if kind == "clip" else await loop.run_in_executor(None, self.wav_for, p, what, fallback_voice)
                 if not data: return False
+                if self.gain < 0.999: data = await loop.run_in_executor(None, scale_wav, data, self.gain)
                 await self._focus("start")                     # music / CarPlay audio dips while it speaks
                 try:
                     proc = await asyncio.create_subprocess_exec(*self.play_cmd, stdin=asyncio.subprocess.PIPE,

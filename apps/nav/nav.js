@@ -14,7 +14,7 @@ if (PREVIEW || params.has('clean') || params.has('norail')) document.documentEle
 
 const state = {
   settings: null, theme: null, map: null, pos: null, heading: 0, speed: 0, follow: true,
-  route: null, dest: null, progress: 0, offCount: 0, lastReroute: 0, reroutes: [], rerouting: false, driftUntil: 0, saidReroute: 0, trail: [], spoken: new Set(), favorites: [],
+  route: null, dest: null, progress: 0, offCount: 0, lastReroute: 0, reroutes: [], rerouting: false, driftUntil: 0, saidReroute: 0, trail: [], gpsSuspect: null, along: 0, spoken: new Set(), favorites: [],
   units: 'imperial', simTimer: null,
 };
 
@@ -363,6 +363,8 @@ function onFix(p, track, speed) {
   const prev = state.pos, now = performance.now();
   state.trail.push([p[0], p[1], Date.now() / 1000, state.gps?.eph ?? null]);           // (the last 20 s, for rerouteCheck; never saved)
   while (state.trail.length && Date.now() / 1000 - state.trail[0][2] > TRAIL_S) state.trail.shift();
+  const held = suspectFix(p, speed);                  // the GPS isn't believed right now: along the route instead
+  if (held) { p = held.p; track = held.bearing; }
   const shown = smoothNow(now);                     // where the arrow is drawn this instant (before this fix)
   state.pos = p; state.speed = speed;
   if (track != null && speed > 1.5) state.heading = track;
@@ -502,7 +504,7 @@ async function routeTo(dest, reason = 'new', at = null) {
 }
 function beginRoute(r, dest, reason, t0) {
   state.route = { ...r, cum: cumulative(r.shape) };
-  state.dest = dest; state.progress = 0; state.offCount = 0; state.wrongWay = 0; state.spoken.clear(); state.prepIdx = null;
+  state.dest = dest; state.progress = 0; state.offCount = 0; state.wrongWay = 0; endSuspect('new_route'); state.spoken.clear(); state.prepIdx = null;
   refreshRoute(); resetMarkers();
   document.body.classList.add('navigating'); $('guide').classList.remove('hidden'); $('destSheet').classList.add('hidden');
   logEvent('route_ok', { reason, ms: Math.round(performance.now() - t0), miles: +(r.summary.length).toFixed(1) });
@@ -773,6 +775,8 @@ async function rerouteCheck(why) {
         logEvent('reroute_skip', { d: why.d, matched_d: Math.round(dm), drift_m: Math.round(m.off_m) });
         state.offCount = 0; state.wrongWay = 0; state.driftUntil = Date.now() + 10000; return;
       }
+    } else if (m && ['no_path', 'off_road'].includes(m.why) && state.speed > SUSPECT_SPEED) {
+      startSuspect(why, m); return;                     // no road fits where the GPS says the car went: not believable
     }
     logEvent('reroute_why', { ...why, matched: !!m?.ok, gap_s: rerouteGap() / 1000 });
     state.lastReroute = Date.now(); state.reroutes = [...state.reroutes.filter(x => Date.now() - x < 120000), Date.now()];
@@ -781,6 +785,57 @@ async function rerouteCheck(why) {
     if (Date.now() - state.saidReroute > 60000) { state.saidReroute = Date.now(); say(t('nav.rerouting'), 'rerouting'); }
     await routeTo(state.dest, 'reroute', m?.ok ? { from: m.pos, heading: m.heading } : null);
   } finally { state.rerouting = false; }
+}
+// The GPS's sanity check. Driving at speed, the car can't leave the highway across a field, or appear on a
+// street in a neighbourhood with no road in between: when no drivable path fits the last fixes (map
+// matching, bin/hu_match.py), the GPS is drifting (multipath, few satellites). Then the arrow keeps going
+// along the route at the car's speed instead (dead reckoning), there's no reroute, and the GPS is trusted
+// again as soon as a fix is back by the route, or a road fits the fixes again (then: a reroute from there
+// if it's off the route), or after SUSPECT_MAX s.
+const SUSPECT_SPEED = 8, SUSPECT_MAX = 180000, SUSPECT_BACK = 40;
+function routePointAt(a) {
+  const rt = state.route, c = rt.cum;
+  let i = 0; while (i < c.length - 2 && c[i + 1] < a) i++;
+  const seg = c[i + 1] - c[i] || 1, k = Math.max(0, Math.min(1, (a - c[i]) / seg));
+  const A = rt.shape[i], B = rt.shape[i + 1];
+  return { p: [A[0] + (B[0] - A[0]) * k, A[1] + (B[1] - A[1]) * k], bearing: bearing(A, B) };
+}
+function startSuspect(why, m) {
+  const now = Date.now();
+  state.gpsSuspect = { since: now, at: now, checked: now, along: state.along || 0 };
+  state.offCount = 0; state.wrongWay = 0;
+  logEvent('gps_suspect', { d: why.d, why: m.why, road_m: m.road_m == null ? null : Math.round(m.road_m), speed: Math.round(state.speed) });
+  toast(t('nav.gps_hold'), 5000);
+}
+function endSuspect(how) {
+  const g = state.gpsSuspect; if (!g) return;
+  state.gpsSuspect = null;
+  logEvent('gps_suspect_end', { how, s: Math.round((Date.now() - g.since) / 1000) });
+}
+// each raw fix while the GPS isn't believed: where the arrow goes instead (null = the GPS is fine again)
+function suspectFix(raw, speed) {
+  const g = state.gpsSuspect, now = Date.now();
+  if (!g) return null;
+  if (!state.route) { endSuspect('no_route'); return null; }
+  if (distToRoute(raw) < SUSPECT_BACK) { endSuspect('back'); return null; }
+  if (now - g.since > SUSPECT_MAX) { endSuspect('timeout'); return null; }
+  const total = state.route.cum[state.route.cum.length - 1];
+  g.along = Math.min(total, g.along + speed * (now - g.at) / 1000); g.at = now;
+  if (now - g.checked > 5000) { g.checked = now; suspectCheck(); }
+  return routePointAt(g.along);
+}
+async function suspectCheck() {                        // does a road fit the fixes again?
+  const trail = state.trail.filter(f => Date.now() / 1000 - f[2] <= 10);
+  const m = trail.length >= 4 ? await api('/api/match', { json: { trail } }).catch(() => null) : null;
+  if (!m?.ok || !state.gpsSuspect) return;
+  if (distToRoute(m.pos) < DRIFT_OK) { endSuspect('matched_back'); return; }
+  endSuspect('left_route');                            // really off the route: a new one from that road
+  if (!state.rerouting && state.route) {
+    state.rerouting = true;
+    try { logEvent('reroute_why', { d: Math.round(distToRoute(m.pos)), matched: true, after: 'gps_suspect' }); state.lastReroute = Date.now();
+          toast(t('nav.rerouting')); await routeTo(state.dest, 'reroute', { from: m.pos, heading: m.heading }); }
+    finally { state.rerouting = false; }
+  }
 }
 function guide() {
   const rt = state.route; if (!rt) return;
@@ -792,7 +847,7 @@ function guide() {
     if (pr.d < best.d) best = { d: pr.d, i, t: pr.t };
   }
   state.progress = best.i;
-  const along = rt.cum[best.i] + best.t * (rt.cum[best.i + 1] - rt.cum[best.i] || 0);
+  const along = rt.cum[best.i] + best.t * (rt.cum[best.i + 1] - rt.cum[best.i] || 0); state.along = along;
   const total = rt.cum[rt.cum.length - 1];
   const remaining = Math.max(0, total - along);
   const seg = rt.shape[best.i + 1] ? bearing(rt.shape[best.i], rt.shape[best.i + 1]) : state.heading;
@@ -1331,13 +1386,16 @@ function openBtQuick() {
 }
 async function btQuickPaint() {
   const r = await api('/api/bt-speaker').catch(() => null); if (!r) return;
-  const busy = r.busy, steps = { looking: 'set.bt_looking', pairing: 'set.bt_pairing', disconnecting: 'set.bt_disconnecting', forgetting: 'set.bt_disconnecting' };
+  const busy = r.busy, steps = { looking: 'set.bt_looking', pairing: 'set.bt_pairing', disconnecting: 'set.bt_disconnecting', forgetting: 'set.bt_disconnecting', restarting: 'nav.bt_restarting' };
   $('btQuickInfo').textContent = r.available === false ? t('set.bt_no_bt')
     : busy && busy !== 'finding' ? t(steps[busy] || 'set.bt_connecting', { name: r.name || '' })
     : r.error ? t('set.bt_failed', { name: r.name || '?', error: t({ pair: 'set.bt_err_pair', answer: 'set.bt_err_answer', gone: 'set.bt_err_gone', bt_off: 'set.bt_err_bt_off', permission: 'set.bt_err_permission', sound: 'set.bt_err_sound' }[r.error] || 'set.bt_err_other') })
     : (r.playing || []).length ? t('set.bt_playing', { name: r.playing.join(', ') }) : t('set.bt_not_connected');
   const dirBtn = (v, on) => `<button class="ghost dir${on ? ' on' : ''}" data-dir="${esc(v)}">${esc(t('nav.bt_directions'))}</button>`;
-  const rows = [`<div class="btq"><div class="btn"><b>${esc(t('set.bt_driver_car'))}</b><div class="sub">${esc(t('nav.bt_car_sub'))}</div></div>${dirBtn('car', r.driver === 'car' || !r.driver)}</div>`];
+  // your phone first: its Bluetooth (calls, contacts) rebuilt with one tap when it dropped
+  const rows = (r.phones || []).map(ph => `<div class="btq phone"><div class="btn"><b>${esc(ph.name)}</b><div class="sub">${esc(t(ph.connected ? 'nav.phone_on' : 'nav.phone_off'))}</div></div>
+      <button class="${ph.connected ? 'ghost' : 'primary'}" data-bt="phone" data-a="${esc(ph.address)}">${esc(t('nav.phone_reconnect'))}</button></div>`);
+  rows.push(`<div class="btq"><div class="btn"><b>${esc(t('set.bt_driver_car'))}</b><div class="sub">${esc(t('nav.bt_car_sub'))}</div></div>${dirBtn('car', r.driver === 'car' || !r.driver)}</div>`);
   for (const d of r.yours || []) {
     rows.push(`<div class="btq"><div class="btn"><b>${esc(d.name)}</b><div class="sub">${esc(t(d.connected ? (r.driver === d.address ? 'set.bt_state_driver' : 'set.bt_state_on') : 'set.bt_state_off'))}</div></div>
       ${dirBtn(d.address, r.driver === d.address)}

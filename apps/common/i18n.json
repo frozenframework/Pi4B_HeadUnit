@@ -521,7 +521,12 @@
   "nav.mix_master": "Master",
   "nav.mix_music": "Music",
   "nav.mix_narrator": "Narrator",
-  "nav.mix_calls": "Calls"
+  "nav.mix_calls": "Calls",
+  "nav.gps_hold": "GPS is jumping around: following your route until it settles",
+  "nav.bt_restarting": "Restarting Bluetooth…",
+  "nav.phone_on": "Phone · connected (calls, contacts)",
+  "nav.phone_off": "Phone · not connected",
+  "nav.phone_reconnect": "Reconnect"
  },
  "es": {
   "common.back": "Atrás",
@@ -1044,7 +1049,12 @@
   "nav.mix_master": "General",
   "nav.mix_music": "Música",
   "nav.mix_narrator": "Narrador",
-  "nav.mix_calls": "Llamadas"
+  "nav.mix_calls": "Llamadas",
+  "nav.gps_hold": "El GPS está saltando: siguiendo su ruta hasta que se estabilice",
+  "nav.bt_restarting": "Reiniciando Bluetooth…",
+  "nav.phone_on": "Teléfono · conectado (llamadas, contactos)",
+  "nav.phone_off": "Teléfono · no conectado",
+  "nav.phone_reconnect": "Reconectar"
  },
  "zh": {
   "common.back": "返回",
@@ -1588,7 +1598,12 @@
   "nav.mix_master": "总音量",
   "nav.mix_music": "音乐",
   "nav.mix_narrator": "导航语音",
-  "nav.mix_calls": "通话"
+  "nav.mix_calls": "通话",
+  "nav.gps_hold": "GPS 位置在跳动：暂时沿路线前进，直到恢复稳定",
+  "nav.bt_restarting": "正在重启蓝牙…",
+  "nav.phone_on": "手机 · 已连接（通话、联系人）",
+  "nav.phone_off": "手机 · 未连接",
+  "nav.phone_reconnect": "重新连接"
  },
  "tl": {
   "common.back": "Bumalik",
@@ -2132,7 +2147,12 @@
   "nav.mix_master": "Lahat",
   "nav.mix_music": "Musika",
   "nav.mix_narrator": "Tagapagsalaysay",
-  "nav.mix_calls": "Tawag"
+  "nav.mix_calls": "Tawag",
+  "nav.gps_hold": "Tumatalon-talon ang GPS: sinusundan ang ruta mo hanggang tumatag",
+  "nav.bt_restarting": "Nire-restart ang Bluetooth…",
+  "nav.phone_on": "Telepono · nakakonekta (tawag, contacts)",
+  "nav.phone_off": "Telepono · hindi nakakonekta",
+  "nav.phone_reconnect": "Ikonekta ulit"
  },
  "vi": {
   "common.back": "Quay lại",
@@ -2655,7 +2675,12 @@
   "nav.mix_master": "Tổng",
   "nav.mix_music": "Nhạc",
   "nav.mix_narrator": "Giọng dẫn đường",
-  "nav.mix_calls": "Cuộc gọi"
+  "nav.mix_calls": "Cuộc gọi",
+  "nav.gps_hold": "GPS đang nhảy lung tung: đi theo lộ trình cho đến khi ổn định",
+  "nav.bt_restarting": "Đang khởi động lại Bluetooth…",
+  "nav.phone_on": "Điện thoại · đã kết nối (cuộc gọi, danh bạ)",
+  "nav.phone_off": "Điện thoại · chưa kết nối",
+  "nav.phone_reconnect": "Kết nối lại"
  },
  "ar": {
   "common.back": "رجوع",
@@ -3178,7 +3203,12 @@
   "nav.mix_master": "الرئيسي",
   "nav.mix_music": "الموسيقى",
   "nav.mix_narrator": "الراوي",
-  "nav.mix_calls": "المكالمات"
+  "nav.mix_calls": "المكالمات",
+  "nav.gps_hold": "إشارة GPS تقفز: نتابع مسارك حتى تستقر",
+  "nav.bt_restarting": "جارٍ إعادة تشغيل البلوتوث…",
+  "nav.phone_on": "الهاتف · متصل (مكالمات، جهات اتصال)",
+  "nav.phone_off": "الهاتف · غير متصل",
+  "nav.phone_reconnect": "إعادة الاتصال"
  },
  "fr": {
   "common.back": "Retour",
@@ -3701,7 +3731,12 @@
   "nav.mix_master": "Général",
   "nav.mix_music": "Musique",
   "nav.mix_narrator": "Narrateur",
-  "nav.mix_calls": "Appels"
+  "nav.mix_calls": "Appels",
+  "nav.gps_hold": "Le GPS saute : on suit votre itinéraire jusqu'à ce qu'il se stabilise",
+  "nav.bt_restarting": "Redémarrage du Bluetooth…",
+  "nav.phone_on": "Téléphone · connecté (appels, contacts)",
+  "nav.phone_off": "Téléphone · non connecté",
+  "nav.phone_reconnect": "Reconnecter"
  },
  "ko": {
   "common.back": "뒤로",
@@ -4224,7 +4259,12 @@
   "nav.mix_master": "전체",
   "nav.mix_music": "음악",
   "nav.mix_narrator": "안내 음성",
-  "nav.mix_calls": "통화"
+  "nav.mix_calls": "통화",
+  "nav.gps_hold": "GPS 위치가 튑니다: 안정될 때까지 경로를 따라갑니다",
+  "nav.bt_restarting": "블루투스 다시 시작 중…",
+  "nav.phone_on": "휴대폰 · 연결됨(통화, 연락처)",
+  "nav.phone_off": "휴대폰 · 연결 안 됨",
+  "nav.phone_reconnect": "다시 연결"
  },
  "pt": {
   "common.back": "Voltar",
@@ -4747,7 +4787,12 @@
   "nav.mix_master": "Geral",
   "nav.mix_music": "Música",
   "nav.mix_narrator": "Narrador",
-  "nav.mix_calls": "Chamadas"
+  "nav.mix_calls": "Chamadas",
+  "nav.gps_hold": "O GPS está pulando: seguindo sua rota até estabilizar",
+  "nav.bt_restarting": "Reiniciando o Bluetooth…",
+  "nav.phone_on": "Celular · conectado (chamadas, contatos)",
+  "nav.phone_off": "Celular · não conectado",
+  "nav.phone_reconnect": "Reconectar"
  },
  "hi": {
   "common.back": "वापस",
@@ -5270,6 +5315,11 @@
   "nav.mix_master": "मुख्य",
   "nav.mix_music": "संगीत",
   "nav.mix_narrator": "वाचक",
-  "nav.mix_calls": "कॉल"
+  "nav.mix_calls": "कॉल",
+  "nav.gps_hold": "GPS उछल रहा है: स्थिर होने तक आपके रास्ते पर चल रहे हैं",
+  "nav.bt_restarting": "ब्लूटूथ फिर से शुरू हो रहा है…",
+  "nav.phone_on": "फ़ोन · जुड़ा है (कॉल, संपर्क)",
+  "nav.phone_off": "फ़ोन · जुड़ा नहीं",
+  "nav.phone_reconnect": "फिर से जोड़ें"
  }
 }

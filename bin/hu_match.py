@@ -10,7 +10,10 @@ frontage road a second later without an exit ramp, so the jump is put back on th
 then either keeps the route (the matched spot is on it: GPS drift, no reroute) or routes from the matched
 spot, on the road the car is on, in its direction.
 
-    match(actor, trail) -> {"ok", "pos": [lon, lat], "heading", "off_m", "road"} or {"ok": False, "why"}
+    match(actor, trail) -> {"ok", "pos": [lon, lat], "heading", "off_m", "road"} or {"ok": False, "why", "road_m"}
+why: "no_path" - no drivable path fits the fixes (a car can't do that: the GPS is off, e.g. drifting across a
+field next to the highway), "off_road" - no road near the fixes at all, "few_points" / "not_moving".
+road_m: how far the newest fix is from the nearest road (when it could be found).
 trail: [[lon, lat, unix time, eph or None], ...], oldest first (positions are used here only, never kept).
 """
 import json, math
@@ -50,7 +53,13 @@ def match(actor, trail):
     trail = [p for p in (trail or []) if isinstance(p, (list, tuple)) and len(p) >= 2][-25:]
     if len(trail) < MIN_POINTS: return {"ok": False, "why": "few_points"}
     if _dist(trail[0], trail[-1]) < 30: return {"ok": False, "why": "not_moving"}
-    raw = actor.trace_attributes(json.dumps(request(trail)))
+    try:
+        raw = actor.trace_attributes(json.dumps(request(trail)))
+    except Exception as e:                                   # Valhalla says why it couldn't match
+        msg = str(e)
+        why = "off_road" if "No suitable edges" in msg else "no_path" if "Map Match" in msg or "failed to find path" in msg else None
+        if not why: raise
+        return {"ok": False, "why": why, "road_m": road_distance(actor, trail[-1])}
     r = json.loads(raw) if isinstance(raw, str) else raw
     mp, edges = r.get("matched_points") or [], r.get("edges") or []
     for i in range(len(mp) - 1, -1, -1):                  # the newest fix that matched a road
@@ -62,4 +71,14 @@ def match(actor, trail):
         pos = [m["lon"], m["lat"]]
         return {"ok": True, "pos": pos, "heading": _heading(e, frac), "off_m": round(_dist(pos, trail[-1][:2]), 1),
                 "age": len(mp) - 1 - i, "road": (e.get("names") or [None])[0]}
-    return {"ok": False, "why": "no_match"}
+    return {"ok": False, "why": "no_path", "road_m": road_distance(actor, trail[-1])}
+
+def road_distance(actor, p):
+    """Metres from a fix to the nearest road a car can use (None if there's none to find)."""
+    try:
+        raw = actor.locate(json.dumps({"locations": [{"lon": float(p[0]), "lat": float(p[1])}], "costing": "auto", "verbose": False}))
+        r = json.loads(raw) if isinstance(raw, str) else raw
+        edges = (r[0] if r else {}).get("edges") or []
+        return round(min(_dist([e["correlated_lon"], e["correlated_lat"]], p[:2]) for e in edges), 1) if edges else None
+    except Exception:
+        return None

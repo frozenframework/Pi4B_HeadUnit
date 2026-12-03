@@ -64,4 +64,7 @@ exit_ = [[X + dx * min(1, max(0, 17 + i * 0.25 - 20)), lat(17 + i * 0.25), 2000 
 m = M.match(actor, exit_); assert m["ok"] and m["road"] == "I-45 N Frontage" and m["off_m"] < 10, m
 assert M.match(actor, drift[:3]) == {"ok": False, "why": "few_points"} and M.match(actor, [[X, lat(10), 1, 5]] * 6)["why"] == "not_moving"
 print("4) a real exit is matched to the frontage road; too few / standing-still fixes aren't matched")
+field = [[X + 0.004 * i / 19, lat(10 + i * 0.13), 3000 + i, 15] for i in range(20)]        # drifting 400 m into the field at highway speed
+m = M.match(actor, field); assert m["ok"] is False and m["why"] == "no_path" and m["road_m"] > 300, m
+print("5) drifting across the field next to the highway: no drivable path fits (the GPS is off), and how far the nearest road is")
 print("match: all tests passed")

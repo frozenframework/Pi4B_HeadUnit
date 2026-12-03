@@ -286,9 +286,12 @@ class Router:
         each stream set once (and again when its level changes)."""
         s = self.snapshot(); seen = set(); out = {k: 0 for k in KINDS}
         for n in s.nodes.values():
-            kind = stream_kind(n, s)
+            if n["class"] == "Stream/Output/Audio" and (n["app"] == "pw-play" or n["name"] == "pw-play"):
+                kind, levels = "_voice", {**levels, "_voice": 100}      # the map's voice: full here, its level is in its samples
+            else:
+                kind = stream_kind(n, s)
             if not kind: continue
-            seen.add(n["id"]); out[kind] += 1
+            seen.add(n["id"]); out[kind] = out.get(kind, 0) + 1
             want = round(max(0, min(100, float(levels.get(kind, 100)))) / 100, 2)
             if self.vol_set.get(n["id"]) != want:
                 self.run(["wpctl", "set-volume", str(n["id"]), f"{want:.2f}"], capture_output=True, timeout=10)
