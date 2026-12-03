@@ -87,5 +87,15 @@ HUDIY_CONTACTS_FILTER=1
 # every build. SCREEN_ACTIVE=low for relay modules that switch on with a low input.
 # SCREEN_OFF_WITH_KEY=0 keeps the screen on through the shutdown countdown.
 SCREEN_GPIO=
+
+# Cooling fan (a 4-pin PWM fan, e.g. Noctua NF-A6x25 PWM): blue PWM wire on FAN_GPIO (12, 13, 18 or 19;
+# default 19 = pin 35), green tach wire on FAN_TACH_GPIO (default 6 = pin 31, "none" without), 12 V from
+# the switched (ACC) supply. Speed: FAN_MIN % up to FAN_START_AT C, full at FAN_FULL_AT C. FAN=0: off.
+FAN=1
+FAN_GPIO=19
+FAN_TACH_GPIO=6
+FAN_MIN=30
+FAN_START_AT=50
+FAN_FULL_AT=70
 SCREEN_ACTIVE=high
 SCREEN_OFF_WITH_KEY=1

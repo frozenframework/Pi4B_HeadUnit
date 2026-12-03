@@ -1,0 +1,12 @@
+[Unit]
+Description=Head unit: cooling fan speed from the Pi's temperature (bin/hu-fan.py)
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/headunit/bin/hu-fan.py
+Restart=on-failure
+RestartSec=10
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

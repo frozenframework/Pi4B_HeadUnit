@@ -102,6 +102,7 @@ sudo ./setup.sh --vehicle f250 --tier 2          # or: --vehicle miata, --tier 1
 | `30-power` | `gpio-poweroff` hold pin, I2C off (GPIO3 is the ignition sense), power daemon; optional screen-on output (`SCREEN_GPIO`: on at boot and key ON, off at key OFF) |
 | `40-audio` | USB audio output preferred over HDMI (WirePlumber rule) |
 | `45-dimmer` | screen dimmer service (backlight, HDMI DDC/CI, or overlay), backlight permissions, i2c-dev |
+| `47-fan` | the cooling fan (4-pin PWM, e.g. Noctua NF-A6x25 PWM on the switched 12 V): the Pi's PWM hardware at 25 kHz on GPIO19 (pin 35), the tach on GPIO6 (pin 31); `bin/hu-fan.py` runs it at 30 % (always moving the air in the enclosure) up to 50 °C, faster to 100 % at 70 °C, and checks it really spins; `FAN=0` turns it off |
 | `50-gps` | gpsd with USB auto-detect: the VK-162 (u-blox), the Adafruit Ultimate GPS USB (CP210x, missing from Debian's list), PL2303 pucks and any receiver named GPS; another one: `GPS_USB=1234:abcd` (its id from `lsusb`); each receiver set to GPS + GLONASS + Galileo when plugged in (`GPS_SYSTEMS`; the VK-162 can only use one, so it stays on GPS) |
 | `60-media` | iPod/USB auto-mount (read-only) + MPD as a user service |
 | `70-radio` | RTL-SDR (tier 3 only) |
