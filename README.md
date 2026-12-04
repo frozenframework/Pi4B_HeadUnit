@@ -246,7 +246,9 @@ lights on.
 
 ### Screen dimming (all vehicles)
 Head Unit Settings → **Display**: a brightness slider, or auto-dim with separate **Day** and **Night**
-levels that switch on the dash-light (headlight) wire. `hu-dimmer` picks the best method each screen supports:
+levels that switch on the dash-light (headlight) wire - or, until that wire has been seen on once (no
+CarPiHAT yet, or it isn't connected), at sunset and sunrise where the car last had a GPS fix.
+`hu-dimmer` picks the best method each screen supports:
 
 | Screen | Method | What it changes |
 |---|---|---|

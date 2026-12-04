@@ -109,13 +109,98 @@ def settings():
     return s
 
 # ---------------------------------------------------------------- usage log (for tuning after test drives)
+# Until the clock is known to be right, events wait in pending.jsonl (on the card all the same): with no
+# clock chip and no internet the Pi starts from the time it last shut down, and the first minutes of a
+# morning drive were filed under the evening before (1.2.70). When the clock is set (the GPS receiver's own
+# clock, a fix, internet time - a jump of the clock against the Pi's running time), they move to the right
+# day with their times corrected. Never set within CLOCK_WAIT s: they go in as they are, marked clock="unset".
+CLOCK_FILE = Path(C("CLOCK_FILE", "/run/headunit-clock.json"))              # (bin/hu-gps-time.py)
+PENDING_LOG = LOG_DIR / "pending.jsonl"
 _log_lock = threading.Lock()
+_clk = {"ok": False, "base": time.time() - time.monotonic(), "how": None}
+
+def clock_known():
+    """How the clock is known to be right (None: not yet): a clock chip, the GPS, internet time, or a jump."""
+    if Path(C("RTC_DEV", "/dev/rtc0")).exists() and time.time() > 1_735_689_600: return "rtc"     # (a chip that lost its battery says 2000)
+    r = read_json(CLOCK_FILE, {}) or {}
+    rx = r.get("gps_rtc") or {}
+    if r.get("action") == "set" or r.get("why") == "already right": return "gps"
+    if rx.get("action") in ("set", "right"): return "gps_clock"
+    if "internet" in str(r.get("why", "")): return "internet"
+    if abs(time.time() - time.monotonic() - _clk["base"]) > 60: return "jump"
+    try:
+        if subprocess.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"], capture_output=True, text=True,
+                          timeout=3).stdout.strip() == "yes": return "internet"
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+def _append(recs):
+    """Records to their day's file (by their own time). Called with _log_lock held."""
+    by_day = {}
+    for r in recs: by_day.setdefault(time.strftime("%Y-%m-%d", time.localtime(r["t"])), []).append(r)
+    for day, rs in by_day.items():
+        path = LOG_DIR / (day + ".jsonl")
+        with open(path, "a") as f: f.write("".join(json.dumps(r) + "\n" for r in rs))
+        hu_safe.sync_soon(path)
+
+def clock_settled(how, unset=False):
+    """The clock is right now (or given up on): the waiting events to their days, their times worked out
+    again from the Pi's running time when each was logged (mono: the same clock for every program of a start)."""
+    with _log_lock:
+        if _clk["ok"]: return
+        recs, off = _pending_out(keep_this_start=False, unset=unset)
+        _clk.update(ok=True, how=how)
+    if not unset: usage("clock_ok", how=how, off_s=round(off, 1), held=len(recs))
+
+def _pending_out(keep_this_start, unset=False):
+    """Move pending.jsonl's events to their days. Another start's (or all, unset): as they are, clock="unset";
+    this start's: times corrected - or, keep_this_start, left waiting. Called with _log_lock held."""
+    now, mono, recs, keep, off = time.time(), time.monotonic(), [], [], 0.0
+    for line in hu_safe.read_lines(PENDING_LOG):
+        try: r = json.loads(line)
+        except ValueError: continue
+        if not isinstance(r, dict) or "t" not in r: continue
+        if r.get("boot") == BOOT_ID and keep_this_start: keep.append(line); continue
+        b, m = r.pop("boot", None), r.pop("mono", None)
+        if b != BOOT_ID or unset or m is None: r["clock"] = "unset"
+        else: t = round(now - (mono - m), 3); off = t - r["t"]; r["t"] = t
+        recs.append(r)
+    _append(recs)
+    if keep: hu_safe.write_atomic(PENDING_LOG, "".join(l + "\n" for l in keep))
+    else:
+        try: PENDING_LOG.unlink()
+        except OSError: pass
+    return recs, off
+
+try: BOOT_ID = Path("/proc/sys/kernel/random/boot_id").read_text().strip()[:8]
+except OSError: BOOT_ID = "?"
+with _log_lock:
+    if PENDING_LOG.exists(): _pending_out(keep_this_start=True)     # an earlier start's events that never got a right clock
+_how = clock_known()
+if _how:
+    with _log_lock:
+        if PENDING_LOG.exists(): _pending_out(keep_this_start=False)  # (this start's, from before a bridge restart)
+    _clk.update(ok=True, how=_how)
+
 def usage(event, **fields):
     rec = {"t": round(time.time(), 3), "event": event, **fields}
-    path = LOG_DIR / (time.strftime("%Y-%m-%d") + ".jsonl")
-    with _log_lock, open(path, "a") as f:
-        f.write(json.dumps(rec) + "\n")
-    hu_safe.sync_soon(path)                 # on the SD card within 2 s (a key-off can cut the power any time)
+    with _log_lock:
+        if _clk["ok"]:
+            _append([rec]); return
+        with open(PENDING_LOG, "a") as f:
+            f.write(json.dumps({**rec, "boot": BOOT_ID, "mono": round(time.monotonic(), 2)}) + "\n")
+    hu_safe.sync_soon(PENDING_LOG)          # on the SD card within 2 s (a key-off can cut the power any time)
+
+async def clock_watch():
+    """Every 2 s until the clock is right (or CLOCK_WAIT s pass)."""
+    start = time.monotonic(); loop = asyncio.get_running_loop()
+    while not _clk["ok"]:
+        how = await loop.run_in_executor(None, clock_known)
+        if how: await loop.run_in_executor(None, clock_settled, how); break
+        if time.monotonic() - start > float(C("CLOCK_WAIT", "1800")):
+            await loop.run_in_executor(None, lambda: clock_settled(None, unset=True)); break
+        await asyncio.sleep(2)
 
 # ---------------------------------------------------------------- GPS (gpsd)
 GPSD_PORT = int(C("GPSD_PORT", "2947"))
@@ -160,39 +245,53 @@ class GPS:
         self.seen = self.used = 0     # satellites in view / used, from SKY
         self.snr = None               # average signal of the satellites used (dB-Hz): ~40+ good sky, under ~30 weak (dash, roof, rain)
         self.systems = {}             # "GLONASS": [in view, used]
-        self.connected = False; self.error = ""; self.since = time.time()
+        self.connected = False; self.error = ""
+        # how long the GPS has had (or not had) a position: the Pi's own running time, not the clock - the
+        # clock jumps hours when it's set after the start (no internet / no clock chip: 1.2.70's log said a
+        # fix had lasted 37609 s). A fix gone for under LOST_S s (one or two missed fixes) isn't "lost":
+        # counted in blips, in the minute-by-minute GPS line.
+        self.since_m = time.monotonic(); self.lost = None; self.blips = 0
         self.subscribers = set()
+    LOST_S = 3
     def info(self):
         """The fix plus receivers / satellites, for the map (SSE) and Settings > Developer."""
         state = ("fix" if (self.fix.get("mode") or 0) >= 2 and self.fix.get("lat") is not None
                  else "searching" if self.devices else "no_gpsd" if not self.connected else "no_receiver")
         return {**self.fix, "state": state, "receivers": len(self.devices), "drivers": sorted({d for d in self.devices.values() if d}),
-                "seen": self.seen, "used": self.used, "systems": self.systems, "since": int(self.since), "snr": self.snr, **({"error": self.error} if self.error else {})}
+                "seen": self.seen, "used": self.used, "systems": self.systems, "since": int(time.time() - (time.monotonic() - self.since_m)), "snr": self.snr, **({"error": self.error} if self.error else {})}
     def _push(self):
         data = json.dumps(self.info())
         for q in list(self.subscribers):
             if q.qsize() < 5: q.put_nowait(data)
+    def _lost_log(self):
+        self.lost["logged"] = True
+        if self.connected: usage("gps_lost", had_s=round(self.lost["had"]), used=self.used, seen=self.seen, snr=self.snr)
     def handle(self, msg):
         """One gpsd report. True when the map should hear about it."""
         cls = msg.get("class")
         if cls == "TPV":
             was = self.fix.get("mode") or 0
             self.fix = {k: msg.get(k) for k in ("mode", "lat", "lon", "speed", "track", "alt", "time", "eph")}
-            if ((self.fix.get("mode") or 0) >= 2) != (was >= 2):
-                lasted = time.time() - self.since; self.since = time.time()
-                if (self.fix.get("mode") or 0) >= 2:                  # a position again: after how long, how many satellites
-                    usage("gps_fix", after_s=round(lasted), used=self.used, seen=self.seen, snr=self.snr, eph=self.fix.get("eph") and round(self.fix["eph"]))
-                elif self.connected:
-                    usage("gps_lost", had_s=round(lasted), used=self.used, seen=self.seen, snr=self.snr)
+            now, has = time.monotonic(), (self.fix.get("mode") or 0) >= 2
+            if has != (was >= 2):
+                if not has:                                           # lost: logged once it lasts LOST_S (a 1-s blip isn't)
+                    self.lost = {"at": now, "had": now - self.since_m, "logged": False}; self.since_m = now
+                elif self.lost and not self.lost["logged"] and now - self.lost["at"] < self.LOST_S:   # back at once: a blip
+                    self.since_m = self.lost["at"] - self.lost["had"]; self.lost = None; self.blips += 1
+                else:                                                 # a position again: after how long, how many satellites
+                    if self.lost and not self.lost["logged"]: self._lost_log()
+                    usage("gps_fix", after_s=round(now - self.since_m), used=self.used, seen=self.seen, snr=self.snr, eph=self.fix.get("eph") and round(self.fix["eph"]))
+                    self.since_m = now; self.lost = None
+            if not has and self.lost and not self.lost["logged"] and now - self.lost["at"] >= self.LOST_S: self._lost_log()
             if msg.get("device") and msg["device"] not in self.devices: self.devices[msg["device"]] = msg.get("driver", "")
             return True
         if cls == "DEVICES":
             self.devices = {d["path"]: d.get("driver", "") for d in msg.get("devices", []) if d.get("path")}
-            self.since = time.time(); return True
+            self.since_m = time.monotonic(); return True
         if cls == "DEVICE" and msg.get("path"):
             if msg.get("activated") == 0: self.devices.pop(msg["path"], None); self.fix = {"mode": 0}
             else: self.devices[msg["path"]] = msg.get("driver", "") or self.devices.get(msg["path"], "")
-            self.since = time.time(); return True
+            self.since_m = time.monotonic(); return True
         if cls == "SKY":
             sats = msg.get("satellites") or []
             seen = msg.get("nSat", len(sats)) if sats or "nSat" in msg else self.seen
@@ -225,7 +324,7 @@ class GPS:
                 was = self.connected
                 self.fix = {"mode": 0}; self.devices = {}; self.seen = self.used = 0; self.systems = {}
                 self.connected, self.error = False, str(e)[:120]
-                if was: self.since = time.time()
+                if was: self.since_m = time.monotonic()
                 self._push()
             await asyncio.sleep(3)
 
@@ -236,9 +335,10 @@ async def gps_log():
     average signal, its own error estimate. Shows in the usage log whether the receiver's spot sees the sky."""
     while True:
         await asyncio.sleep(60)
-        f = gps.fix
+        f = gps.fix; blips, gps.blips = gps.blips, 0
+        ant = (gps_setup() or {}).get("antenna")              # (bin/hu-gps-setup.py: the Adafruit's own antenna or an external one)
         usage("gps", mode=f.get("mode") or 0, used=gps.used, seen=gps.seen, snr=gps.snr,
-              eph=f.get("eph") and round(f["eph"]), speed=f.get("speed") and round(f["speed"]))
+              eph=f.get("eph") and round(f["eph"]), speed=f.get("speed") and round(f["speed"]), blips=blips, **({"ant": ant} if ant else {}))
 
 async def gps_stream(request):
     resp = web.StreamResponse(headers={"Content-Type": "text/event-stream", "Cache-Control": "no-cache"})
@@ -1204,6 +1304,7 @@ def sun_info(t=None):
 def day_night_theme(s):
     sun = sun_info()
     if not sun["clock_ok"]: return s.get("theme")          # don't guess with a clock that isn't set
+    if not _clk["ok"] and not _clock.get("off"): return s.get("theme")   # (nor with last night's time, before it's set)
     return s.get("nightTheme") if sun["night"] else s.get("dayTheme")
 
 async def day_night_watch():
@@ -1449,6 +1550,11 @@ async def phone_watch(loop):
         finally:
             _bt["busy"] = None
 
+def in_call():
+    """A phone call ringing or going on (Hudiy, through the phone link)."""
+    try: return bool(phone is not None and phone_link_up() and (getattr(phone, "call", None) or {}).get("state"))
+    except Exception: return False
+
 async def bt_speaker_watch():
     """Every few seconds: the sound where Settings says (audio_apply); and the saved headphones /
     speakers reconnected (Reconnect by itself): soon after start, then every BT_RETRY_S seconds for the
@@ -1456,7 +1562,9 @@ async def bt_speaker_watch():
     Disconnect on, until it's connected from Settings again or the head unit restarts.
     Never while one of them is connected: looking for one that's off (the speaker left at home) keeps the
     Bluetooth radio calling out for about 5 s each time, and the headphones that are playing stutter for
-    it - music and the directions alike. The quick menu / Settings still connect one by hand."""
+    it - music and the directions alike. The quick menu / Settings still connect one by hand.
+    Nor during a phone call (the radio calling out for the earbuds left at home tried twice in the middle
+    of one, 1.2.70): the next try comes once the call has ended."""
     loop = asyncio.get_running_loop()
     await map_up(float(C("BT_START_WAIT", "30")))
     if AUDIO_ROUTE:
@@ -1482,7 +1590,7 @@ async def bt_speaker_watch():
         every = float(C("BT_RETRY_S", "30")) if time.monotonic() - started < 300 else 120
         s = settings()
         if shutil.which(C("BUSCTL", "busctl")) and s.get("btSpeakerAuto", True) and not _bt["busy"] and time.monotonic() - last_try >= every \
-                and time.monotonic() - started < float(C("BT_RETRY_FOR", "900")):          # (after that: by hand)
+                and time.monotonic() - started < float(C("BT_RETRY_FOR", "900")) and not in_call():    # (after that: by hand)
             last_try = time.monotonic()
             try:
                 devs = {d["address"]: d for d in await loop.run_in_executor(None, speakers.devices, True)}
@@ -1938,6 +2046,7 @@ def hudiy_hotspot_guard():
 
 async def on_start(app):
     voices.play_cmd = narrator_cmd()                    # (the Narrator level from the first prompt, before the sound routing starts)
+    app["clock"] = asyncio.create_task(clock_watch())
     app["gps"] = asyncio.create_task(gps.run())
     app["gpslog"] = asyncio.create_task(gps_log())
     app["media"] = asyncio.create_task(media_watch(app))

@@ -18,6 +18,13 @@ If the receiver doesn't confirm, what it tracks (gpsd's sky report) decides whet
   - u-blox M8 and newer: UBX-CFG-GNSS (GPS, SBAS, QZSS + the asked ones), then a GNSS restart.
   - u-blox 7 (VK-162): listens to one system at a time, so it stays on GPS (the most satellites).
 The result goes to /run/headunit-gps.json for Settings > Developer > GPS.
+
+The Adafruit keeps its settings, satellite data and clock on its backup battery (CR1220), and changing its
+satellite systems restarts its receiver. So it's first asked what it's set to ($PMTK355), and $PMTK353 is
+only sent when that differs from what's wanted - and from what it was left at last time (a receiver
+that can't do Galileo answers without it every time: asking again at every start would only restart it).
+Then its antenna report is turned on ($PGCMD,33,1 -> $PGTOP,11,n: 2 its own, 3 an external antenna plugged
+into its u.FL socket, 1 that antenna's wire shorted) and saved as "antenna" for the diagnostics.
 """
 import json, os, socket, struct, sys, time
 from pathlib import Path
@@ -27,6 +34,8 @@ CONTROL = os.environ.get("GPSD_SOCKET", "/run/gpsd.sock")
 OUT = Path(os.environ.get("HU_GPS_SETUP_FILE", "/run/headunit-gps.json"))
 SYS_TTY = Path(os.environ.get("HU_SYS_CLASS_TTY", "/sys/class/tty"))
 HU_CONF = Path(os.environ.get("HU_CONF", "/etc/headunit/headunit.conf"))
+LAST = Path(os.environ.get("HU_GPS_MODE_FILE", "/var/lib/headunit/gps-mode.json"))     # what the receiver was left at
+ANTENNA = {"1": "external (shorted?)", "2": "internal", "3": "external"}
 NAMES = {"gps": "GPS", "glonass": "GLONASS", "galileo": "Galileo"}
 IDENTIFY_S = float(os.environ.get("HU_GPS_IDENTIFY_S", "45"))
 ACK_S = float(os.environ.get("HU_GPS_ACK_S", "4"))
@@ -156,7 +165,49 @@ def kind(driver, sub, vid):
         return "mtk"
     return ""
 
+def mtk_mode(g, dev):
+    """What the receiver is set to ($PMTK355 -> $PMTK001,355,3,gps,glonass,galileo,...): e.g. "1,1,0", or None."""
+    if not send(dev, nmea("PMTK355")): return None
+    for line in g.lines(ACK_S):
+        if line.startswith("$PMTK001,355,"):
+            f = line.split("*")[0].split(",")[2:]
+            if f and f[0] == "3" and len(f) >= 3 and all(x.isdigit() for x in f[1:]): return ",".join(f[1:4])
+            return None
+    return None
+
+def mtk_antenna(g, dev):
+    if not send(dev, nmea("PGCMD,33,1")): return None
+    for line in g.lines(ACK_S):
+        if line.startswith("$PGTOP,11,"):
+            return ANTENNA.get(line.split("*")[0].split(",")[2])
+    return None
+
+def read_last():
+    try: return json.loads(LAST.read_text())
+    except (OSError, ValueError): return {}
+
+def save_last(d):
+    try:
+        LAST.parent.mkdir(parents=True, exist_ok=True)
+        tmp = LAST.with_suffix(".tmp"); tmp.write_text(json.dumps(d)); os.replace(tmp, LAST)
+    except OSError as e:
+        log("couldn't save", LAST, e)
+
+def mtk_wanted_code(combo):
+    return "1,{},{}".format(int("glonass" in combo), int("galileo" in combo))
+
 def mtk(g, dev, want):
+    """Satellite systems on an MTK receiver: (systems, note, how) - how: "kept" (already set: nothing sent) or "set"."""
+    now = mtk_mode(g, dev); last = read_last()
+    if now is not None and (now == mtk_wanted_code(want) or now == last.get("left")):
+        on = ["gps"] + [n for n, b in zip(("glonass", "galileo"), now.split(",")[1:3]) if b == "1"]
+        return on, ("" if now == mtk_wanted_code(want) else "as the receiver keeps it ({})".format(", ".join(NAMES[x] for x in on))), "kept"
+    got, note = mtk_set(g, dev, want)
+    after = mtk_mode(g, dev)
+    if after is not None: save_last({"asked": mtk_wanted_code(want), "left": after})
+    return got, note, "set"
+
+def mtk_set(g, dev, want):
     tries = [want] + [w for w in (["gps", "glonass"], ["gps"]) if len(w) < len(want)]
     for combo in tries:
         body = "PMTK353,{},{},{},0,0".format(1, int("glonass" in combo), int("galileo" in combo))
@@ -193,7 +244,10 @@ def main():
         driver, sub = identify(g, dev)
         k = kind(driver, sub, vid)
         res.update(driver=driver, chip=k)
-        if k == "mtk": got, note = mtk(g, dev, want)
+        if k == "mtk":
+            got, note, how = mtk(g, dev, want); res["how"] = how
+            ant = mtk_antenna(g, dev)
+            if ant: res["antenna"] = ant
         elif k == "ublox8": got, note = ublox8(dev, want)
         elif k == "ublox7": got, note = ["gps"], "one system at a time"
         else: got, note = None, f"unknown receiver ({driver or 'not identified'}): left as it is"

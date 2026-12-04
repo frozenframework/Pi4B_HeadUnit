@@ -10,7 +10,10 @@ Picks the best method the screen supports:
 
 Settings (Head Unit Settings > Display) live in ~/.config/headunit/settings.json under "display":
   level  manual brightness 5-100, used when auto is off
-  auto   follow the dash-light wire: "night" level when the headlights are on, "day" level otherwise
+  auto   follow the dash-light wire: "night" level when the headlights are on, "day" level otherwise.
+         Until that wire has been seen on once (bin/hu-power.py: illum_seen - no CarPiHAT yet, or the wire
+         not connected), after sunset / before sunrise instead (bin/hu_sun.py, at the last GPS position):
+         the map's skins followed the sun, the screen stayed at its day level all night (1.2.70)
   day / night  the two auto levels; method: auto | backlight | ddc | overlay
 """
 import json, os, shutil, subprocess, sys, time, logging
@@ -31,6 +34,35 @@ def read_json(p, default):
 
 def display_settings():
     d = dict(DEFAULTS); d.update(read_json(SETTINGS, {}).get("display", {})); return d
+
+SUN_POS = USER_DIR / "sun-position.json"          # (bin/hu-bridge.py: the last GPS position, rounded)
+_sun = {"at": -1e9, "night": None}
+
+def sun_night(now=None):
+    """After sunset at the last known position (None: no position known, or the clock isn't set)."""
+    if now is None and time.monotonic() - _sun["at"] < 30: return _sun["night"]          # (worked out every 30 s)
+    now = time.time() if now is None else now
+    night = None
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent)); import hu_sun
+        sp = read_json(SUN_POS, None) or {}
+        lat, lon = sp.get("lat"), sp.get("lon")
+        if lat is None:
+            lp = read_json(SETTINGS, {}).get("lastPos")
+            if lp: lon, lat = lp[0], lp[1]
+        if lat is not None and now > 1_735_689_600:          # (a clock that says years ago isn't set)
+            night = hu_sun.is_night(float(lat), float(lon), now)
+    except Exception as e:
+        log.info("sun: %s", e)
+    _sun.update(at=time.monotonic(), night=night)
+    return night
+
+def night_now():
+    """(night, from): the dash-light wire once it has been seen working, else the sun."""
+    st = read_json(POWER_STATE, {})
+    if st.get("illum_seen"): return bool(st.get("illum", False)), "lights"
+    n = sun_night()
+    return bool(n), "sun" if n is not None else "none"
 
 def target_level(d, night):
     lvl = (d["night"] if night else d["day"]) if d.get("auto") else d["level"]
@@ -110,12 +142,13 @@ class Dimmer:
         self.m, self.errors, self.applied = method_obj, list(errors), None
     def step(self):
         d = display_settings()
-        night = bool(read_json(POWER_STATE, {}).get("illum", False))
+        night, src = night_now()
         want = max(MIN_LEVEL[self.m.name], target_level(d, night))
-        if want != self.applied:
-            self.m.set(want); self.applied = want
+        if (want, night, src) != (self.applied, getattr(self, "seen", None), getattr(self, "src", None)):
+            if want != self.applied: self.m.set(want)
+            self.applied, self.seen, self.src = want, night, src
             STATUS.parent.mkdir(parents=True, exist_ok=True)
-            STATUS.write_text(json.dumps({"method": self.m.name, "label": self.m.label, "applied": want, "night": night,
+            STATUS.write_text(json.dumps({"method": self.m.name, "label": self.m.label, "applied": want, "night": night, "from": src,
                                           "min": MIN_LEVEL[self.m.name], "notes": self.errors, "t": time.time()}))
         return True
 

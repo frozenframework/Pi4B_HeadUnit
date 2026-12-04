@@ -10,7 +10,15 @@ br = (ROOT / "bin/hu-bridge.py").read_text()
 w = br[br.index("async def bt_speaker_watch"):br.index("async def contacts_api")]
 assert 'time.monotonic() - started < float(C("BT_RETRY_FOR", "900"))' in w
 assert w.index('if any(devs.get(a, {}).get("connected") for a in saved): continue') < w.index("speakers.connect(a)")
-print("1) no reconnect attempts while a saved one is connected, none after 15 minutes")
+assert "and not in_call():" in w
+ic = br[br.index("def in_call():"):br.index("async def bt_speaker_watch")]
+class Ph: call = {"state": None}
+g = {"phone": Ph(), "phone_link_up": lambda: True}; exec(ic, g)
+assert g["in_call"]() is False
+Ph.call = {"state": "ringing"}; assert g["in_call"]() is True
+g["phone_link_up"] = lambda: False; assert g["in_call"]() is False
+g["phone"] = None; assert g["in_call"]() is False
+print("1) no reconnect attempts while a saved one is connected, during a phone call, or after 15 minutes")
 
 lib = T / "lib"; lib.mkdir(); home = T / "home"; home.mkdir(); sysroot = T / "sys"; sysroot.mkdir()
 common = (ROOT / "lib/common.sh").read_text().replace("HU_LOG=/var/log/headunit-setup.log", f"HU_LOG={T}/setup.log").replace("HU_ROOT=/opt/headunit", f"HU_ROOT={ROOT}")

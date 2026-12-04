@@ -328,6 +328,7 @@ function startGps() {
     if (!(f.mode >= 2) || f.lat == null) { $('speed').textContent = '--'; return; }
     if (!fixGood(f)) return;
     onFix([f.lon, f.lat], f.track, f.speed || 0);
+    firstFixRoute([f.lon, f.lat]);
   };
   // no receiver at all a little after start: say so once, instead of a map that quietly waits
   setTimeout(() => { if (!state.pos && ['no_receiver', 'no_gpsd'].includes(state.gps?.state)) toast(gpsWaiting(), 6000); }, 25000);
@@ -351,6 +352,20 @@ function fixGood(f) {
       waited_s: Math.round((now - gpsStart.first) / 1000), from_last_m: last ? Math.round(hav(last, [f.lon, f.lat]) / 10) * 10 : null });
   }
   return true;
+}
+// A route planned before the GPS had a position starts where the car was parked last (1.2.70's morning
+// drive: picked from Favorites before the first fix, the car already 800 m on). At the first good fix, if the
+// car isn't on it: a new route from here at once, quietly - not the off-route wait and "Rerouting" of up to
+// a minute (two reroutes that morning). Rerouting picks the same choice (Fastest / Less stops, cameras).
+function firstFixRoute(p) {
+  if (!state.routeGuess) return;
+  state.routeGuess = false;
+  if (!state.route || !state.dest || state.rerouting) return;
+  const d = distToRoute(p);
+  if (d <= offLimits().off) return;
+  logEvent('route_from_fix', { d: Math.round(d) });
+  state.rerouting = true;
+  routeTo(state.dest, 'first_fix').finally(() => { state.rerouting = false; });
 }
 // No position for more than 20 s: say what the GPS is doing (satellites seen, how long), so a long first fix
 // after the car sat for hours isn't taken for a frozen head unit - and restarting doesn't help it.
@@ -502,20 +517,21 @@ async function routeTo(dest, reason = 'new', at = null) {
   const busy = setTimeout(() => { toast(t('nav.finding_route'), 60000); $('destGo').disabled = true; }, 350);
   // Fastest / Less stops (bin/hu_route_style.py) and the cameras: the saved choice, or - rerouting - what the
   // route picked on the map was (route choices)
-  const keep = (reason === 'reroute' || reason === 'resume') && state.routeChoice;
+  const keep = (reason === 'reroute' || reason === 'resume' || reason === 'first_fix') && state.routeChoice;
   const style = keep ? state.routeChoice.style : state.settings?.routeStyle === 'manual' ? 'manual' : 'fastest';
   const avoid = keep ? state.routeChoice.avoid : camsOn() ? state.settings.avoidCameras : 'off';
-  const r = await api('/api/route', { json: { from, to: dest.lnglat, heading: at?.heading ?? (state.speed > 3 ? state.heading : null), heading_tolerance: at?.heading != null ? 30 : null, style, quick: reason === 'reroute', avoid } })
+  const r = await api('/api/route', { json: { from, to: dest.lnglat, heading: at?.heading ?? (state.speed > 3 ? state.heading : null), heading_tolerance: at?.heading != null ? 30 : null, style, quick: reason === 'reroute' || reason === 'first_fix', avoid } })
     .catch(() => ({ error: 'route_failed' }));
   clearTimeout(busy); $('destGo').disabled = false;
   if (performance.now() - t0 > 350) hideToast();
   if (r.error) { toast(r.message || t('nav.no_route')); logEvent('route_fail', { reason, err: r.error }); return false; }
-  if (reason !== 'reroute' && reason !== 'resume') state.routeChoice = null;
+  if (reason !== 'reroute' && reason !== 'resume' && reason !== 'first_fix') state.routeChoice = null;
   return beginRoute(r, dest, reason, t0);
 }
 function beginRoute(r, dest, reason, t0) {
   state.route = { ...r, cum: cumulative(r.shape) };
   state.dest = dest; state.progress = 0; state.offCount = 0; state.wrongWay = 0; endSuspect('new_route'); state.spoken.clear(); state.prepIdx = null;
+  state.routeGuess = !gpsStart.logged && !SIM && !PREVIEW;     // (planned from the last parked spot: no position yet - firstFixRoute)
   refreshRoute(); resetMarkers();
   document.body.classList.add('navigating'); $('guide').classList.remove('hidden'); $('destSheet').classList.add('hidden');
   logEvent('route_ok', { reason, ms: Math.round(performance.now() - t0), miles: +(r.summary.length).toFixed(1) });

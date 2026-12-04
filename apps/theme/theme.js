@@ -188,7 +188,7 @@ async function display() {
     $(k + 'Val').textContent = `${el.value}%`; paintSlider(el);
   }
   $('dimStatus').textContent = st.method
-    ? [t('set.dim_status', { label: st.label, pct: st.applied }), st.night ? t('set.lights_on') : t('set.lights_off'), st.min ? t('set.lowest', { pct: st.min }) : ''].filter(Boolean).join(' · ')
+    ? [t('set.dim_status', { label: st.label, pct: st.applied }), st.from === 'sun' ? t(st.night ? 'set.sun_down' : 'set.sun_up') : st.night ? t('set.lights_on') : t('set.lights_off'), st.min ? t('set.lowest', { pct: st.min }) : ''].filter(Boolean).join(' · ')
     : t('set.dim_starting');
 }
 // ---- Touch test (Settings > Developer; bin/hu_touch.py): five targets, each tap's miss; what's wrong and

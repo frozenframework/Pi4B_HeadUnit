@@ -57,4 +57,16 @@ pm, pin, scr = srig({"SCREEN_OFF_WITH_KEY": "0"}); pin.drive_low(); pm.tick(0); 
 assert scr.value, "SCREEN_OFF_WITH_KEY=0: on through the countdown"
 src = open(spec.origin).read()
 assert src.index('C.get("SCREEN_GPIO")') < src.index('"power management disabled (bench mode)"'), "the screen output comes first, bench mode too"
-print("power manager: all 5 scenarios pass (screen-on output)")
+# the dash-light wire: "seen" once it has been on, and kept (bin/hu-dimmer.py goes by the sun until then)
+import json, tempfile
+from pathlib import Path
+td = Path(tempfile.mkdtemp()); Device.pin_factory.reset()
+acc = DigitalInputDevice(12, pull_up=False); ill = DigitalInputDevice(13, pull_up=False)
+conf = {"SHUTDOWN_DELAY": "60", "ILLUM_SEEN_FILE": str(td / "seen")}
+pm = hp.PowerManager(conf, acc, ill, None, shutdown=lambda: None, now=0, state_file=td / "state.json")
+pm.tick(1); st = json.loads((td / "state.json").read_text()); assert st["illum_seen"] is False and st["illum"] is False
+Device.pin_factory.pin(13).drive_high(); pm.tick(2); st = json.loads((td / "state.json").read_text())
+assert st["illum_seen"] and st["illum"] and (td / "seen").exists()
+Device.pin_factory.pin(13).drive_low(); pm2 = hp.PowerManager(conf, acc, ill, None, shutdown=lambda: None, now=0, state_file=td / "state.json")
+pm2.tick(3); st = json.loads((td / "state.json").read_text()); assert st["illum_seen"] and not st["illum"], "kept across starts"
+print("power manager: all 6 scenarios pass (screen-on output, dash-light wire seen)")

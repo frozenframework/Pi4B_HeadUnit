@@ -40,6 +40,10 @@ class PowerManager:
         self.cam_off_delay = float(conf.get("CAMERA_OFF_DELAY", 2)); self.cam_on = False; self.rev_off_since = None
         self.boot = now if now is not None else time.monotonic()
         self.screen = screen; self.screen_with_key = conf.get("SCREEN_OFF_WITH_KEY", "1") != "0"
+        # the dash-light wire seen on at least once (kept): from then on the screen dims with the lights; until
+        # then (no CarPiHAT yet, or the wire not connected) bin/hu-dimmer.py goes by sunset instead
+        self.seen_file = Path(conf.get("ILLUM_SEEN_FILE", "/var/lib/headunit/illum-seen"))
+        self.illum_seen = self.seen_file.exists()
 
     def tick(self, now):
         key = self.acc.is_active
@@ -76,7 +80,12 @@ class PowerManager:
     def write(self, key, now=None):
         if not self.state_file: return
         left = None if self.off_since is None or now is None else max(0, round(self.delay - (now - self.off_since)))
-        data = {"mode": self.mode, "acc": key, "reverse": self.cam_on, "illum": bool(self.illum and self.illum.is_active), "armed": self.armed, "shutdown_in": 0 if self.done else left}
+        lit = bool(self.illum and self.illum.is_active)
+        if lit and not self.illum_seen:
+            self.illum_seen = True
+            try: self.seen_file.parent.mkdir(parents=True, exist_ok=True); self.seen_file.write_text("1\n")
+            except OSError: pass
+        data = {"mode": self.mode, "acc": key, "reverse": self.cam_on, "illum": lit, "illum_seen": self.illum_seen, "armed": self.armed, "shutdown_in": 0 if self.done else left}
         tmp = self.state_file.with_suffix(".tmp"); tmp.write_text(json.dumps(data)); tmp.replace(self.state_file)
         os.chmod(self.state_file, 0o644)
 

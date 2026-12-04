@@ -124,33 +124,52 @@ class FakeReceiver:
             data = bytes.fromhex(cmd.split("=", 1)[1]); self.sent.append(data); c.sendall(self.reply); c.close()
             if not self.reply.startswith(b"OK"): continue
             for line in self.answer(data): self.client.sendall(line.encode() + b"\r\n")
-def run_setup(device, answer, systems=None, vid="10c4", **kw):
+def run_setup(device, answer, systems=None, vid="10c4", last=None, **kw):
     rx = FakeReceiver(device, answer, **kw)
     tty = T / f"tty{rx.port}"; usb = tty / "usbdev"; (usb / "port").mkdir(parents=True); (usb / "idVendor").write_text(vid + "\n")
     (tty / "ttyUSB0").mkdir(); (tty / "ttyUSB0" / "device").symlink_to(usb / "port")
     conf = T / f"c{rx.port}.conf"; conf.write_text(f'GPS_SYSTEMS="{systems}"\n' if systems else "")
     out = T / f"r{rx.port}.json"
     env = {**os.environ, "HU_GPSD": f"127.0.0.1:{rx.port}", "GPSD_SOCKET": rx.ctl, "HU_GPS_SETUP_FILE": str(out),
-           "HU_SYS_CLASS_TTY": str(tty), "HU_CONF": str(conf), "HU_GPS_IDENTIFY_S": "3", "HU_GPS_ACK_S": "1.5", "HU_GPS_SKY_S": "3"}
+           "HU_SYS_CLASS_TTY": str(tty), "HU_CONF": str(conf), "HU_GPS_IDENTIFY_S": "3", "HU_GPS_ACK_S": "1.5", "HU_GPS_SKY_S": "3",
+           "HU_GPS_MODE_FILE": str(last or T / f"mode{rx.port}.json")}
     subprocess.run([sys.executable, str(ROOT / "bin/hu-gps-setup.py"), "/dev/ttyUSB0"], env=env, check=True, capture_output=True, timeout=30)
     return json.loads(out.read_text()), rx.sent
-def pmtk_ack(supported):
+def pmtk_ack(supported, mode="1,0,0", ant=None):
+    """A MediaTek receiver: $PMTK353 sets its systems (what it supports), $PMTK355 says them, $PGCMD,33,1 its antenna."""
+    st = {"mode": mode}
     def answer(data):
         body = data.decode().strip()
-        assert body.startswith("$PMTK353,") and body[-3] == "*", body
+        assert body[0] == "$" and body[-3] == "*", body
         cs = 0
         for ch in body[1:-3].encode(): cs ^= ch
         assert f"{cs:02X}" == body[-2:], body
+        if body.startswith("$PMTK355*"): return [f"$PMTK001,355,3,{st['mode']},0,0*00"]
+        if body.startswith("$PGCMD,33,1*"): return [f"$PGTOP,11,{ant}*00"] if ant else []
+        assert body.startswith("$PMTK353,"), body
         args = body[9:-3].split(",")
-        return [f"$PMTK001,353,{3 if [int(a) for a in args[:3]] <= supported else 2},{','.join(args)}*00"]
+        ok = [int(a) for a in args[:3]] <= supported
+        if ok: st["mode"] = ",".join(args[:3])
+        return [f"$PMTK001,353,{3 if ok else 2},{','.join(args)}*00"]
     return answer
+s353 = lambda sent: [x for x in sent if x.startswith(b"$PMTK353")]
 MTK = {"class": "DEVICE", "path": "/dev/ttyUSB0", "driver": "MTK-3301", "subtype": "AXN_5.1.7"}
 r, sent = run_setup(MTK, pmtk_ack([1, 1, 1]))
-assert sent == [b"$PMTK353,1,1,1,0,0*2A\r\n"] and r["ok"] and r["systems"] == ["GPS", "GLONASS", "Galileo"] and r["chip"] == "mtk", (r, sent)
-r, sent = run_setup(MTK, pmtk_ack([1, 1, 0]))                      # a chip without Galileo: GPS + GLONASS
-assert [x[:18] for x in sent] == [b"$PMTK353,1,1,1,0,0", b"$PMTK353,1,1,0,0,0"] and r["systems"] == ["GPS", "GLONASS"], (r, sent)
+assert s353(sent) == [b"$PMTK353,1,1,1,0,0*2A\r\n"] and r["ok"] and r["systems"] == ["GPS", "GLONASS", "Galileo"] and r["chip"] == "mtk", (r, sent)
+assert r["how"] == "set" and "antenna" not in r
+last = T / "kept.json"
+r, sent = run_setup(MTK, pmtk_ack([1, 1, 0]), last=last)          # a chip without Galileo: GPS + GLONASS
+assert [x[:18] for x in s353(sent)] == [b"$PMTK353,1,1,1,0,0", b"$PMTK353,1,1,0,0,0"] and r["systems"] == ["GPS", "GLONASS"], (r, sent)
+assert json.loads(last.read_text()) == {"asked": "1,1,1", "left": "1,1,0"}
+# the next start: the coin cell kept it - asked, not set again (setting restarts the receiver: its warm start lost)
+r, sent = run_setup(MTK, pmtk_ack([1, 1, 0], mode="1,1,0", ant=3), last=last)
+assert s353(sent) == [] and r["how"] == "kept" and r["systems"] == ["GPS", "GLONASS"] and r["antenna"] == "external", (r, sent)
+r, sent = run_setup(MTK, pmtk_ack([1, 1, 1], mode="1,1,1", ant=2))
+assert s353(sent) == [] and r["how"] == "kept" and r["systems"] == ["GPS", "GLONASS", "Galileo"] and r["note"] == "" and r["antenna"] == "internal", (r, sent)
+r, sent = run_setup(MTK, pmtk_ack([1, 1, 1], mode="1,0,0"), last=last)   # the battery went flat: factory settings, set again
+assert [x[:18] for x in s353(sent)] == [b"$PMTK353,1,1,1,0,0"] and r["how"] == "set", (r, sent)
 r, sent = run_setup(MTK, pmtk_ack([1, 1, 1]), systems="gps,glonass")
-assert sent == [b"$PMTK353,1,1,0,0,0*2B\r\n"] and r["systems"] == ["GPS", "GLONASS"], (r, sent)
+assert s353(sent) == [b"$PMTK353,1,1,0,0,0*2B\r\n"] and r["systems"] == ["GPS", "GLONASS"], (r, sent)
 r, sent = run_setup({**MTK, "driver": "NMEA0183"}, pmtk_ack([1, 1, 1]))   # gpsd never said MTK: the Adafruit's USB chip tells
 assert r["systems"] == ["GPS", "GLONASS", "Galileo"], r
 r, sent = run_setup({"class": "DEVICE", "path": "/dev/ttyUSB0", "driver": "u-blox", "subtype": "SW 1.00 (59842),HW 00070000"}, lambda d: [], vid="1546")
@@ -170,7 +189,8 @@ r, sent = run_setup(MTK, pmtk_ack([1, 1, 1]), reply=b"ERROR\n", sky=SKY)
 assert r["ok"] and r["systems"] == ["GPS", "GLONASS", "Galileo"] and r["seen"] == ["GLONASS", "GPS", "Galileo"] and r["note"].startswith("on"), r
 r, sent = run_setup(MTK, pmtk_ack([1, 1, 1]), reply=b"ERROR\n")
 assert not r["ok"], r                                                   # nothing confirmed, nothing seen: still says so
-print("3) setup: Adafruit -> GPS + GLONASS + Galileo (or the most it can), GPS_SYSTEMS honoured, u-blox 7 stays GPS, u-blox M8 gets CFG-GNSS")
+print("3) setup: Adafruit -> GPS + GLONASS + Galileo (or the most it can; left alone when its battery kept it), its antenna,")
+print("   GPS_SYSTEMS honoured, u-blox 7 stays GPS, u-blox M8 gets CFG-GNSS")
 
 # 4) the screens use it
 nav = (ROOT / "apps/nav/nav.js").read_text(); theme = (ROOT / "apps/theme/theme.js").read_text()

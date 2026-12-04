@@ -91,4 +91,24 @@ console.log(JSON.stringify(out));
     assert o["good"] and not o["poor50"] and o["poor80"] and o["poorFar"] and o["lim"] == {"off": 75, "far": 125, "turn": 50}, o
     assert o["snapped"] and o["leftAlone"] and o["wrongDir"], o
     print("4) a GPS that says it's 50 m unsure needs 75 m to count as off the route; the arrow drawn on the route line when close and going its way")
+# 5) a route picked before the first fix (planned from the last parked spot): at the first good fix, a new one
+#    from there at once when the car isn't on it - not the off-route wait
+assert "firstFixRoute([f.lon, f.lat]);" in nav and "state.routeGuess = !gpsStart.logged" in nav
+if shutil.which("node"):
+    js5 = grab(r"(const R = .*?\nfunction bearing\(.*?\n}\n)") + grab(r"(function projectOnSeg\(.*?\n}\n)") + grab(r"(function distToRoute\(.*?\n}\n)") \
+        + grab(r"(function offLimits\(\) \{.*?\n\}\n)") + grab(r"(function firstFixRoute\(.*?\n}\n)") + r"""
+const logs = [], routed = []; const logEvent = (e, f) => logs.push([e, f]);
+const routeTo = (d, why) => { routed.push(why); return Promise.resolve(true); };
+const state = { gps: { eph: 20 }, progress: 0, rerouting: false, dest: { lnglat: [-95.45, 30.4] },
+  route: { shape: [[-95.45, 30.30], [-95.45, 30.31]], cum: [0, 1112] }, routeGuess: true };
+firstFixRoute([-95.4416, 30.305]);                      // 800 m east of the route: new one from here
+const out = { routed: [...routed], log: logs[0] };
+state.routeGuess = true; firstFixRoute([-95.4502, 30.305]);   // on it: kept
+out.kept = routed.length; firstFixRoute([-95.40, 30.305]); out.once = routed.length;    // only at the first fix
+console.log(JSON.stringify(out));
+"""
+    o = json.loads(subprocess.run(["node", "-e", js5], capture_output=True, text=True, check=True).stdout)
+    assert o["routed"] == ["first_fix"] and o["log"][0] == "route_from_fix" and 700 < o["log"][1]["d"] < 900, o
+    assert o["kept"] == 1 and o["once"] == 1, o
+    print("5) a route planned before the first fix is planned again from the first good fix if the car isn't on it (once)")
 print("reroute / gps: all tests passed")

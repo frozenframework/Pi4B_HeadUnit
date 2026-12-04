@@ -104,7 +104,7 @@ print("4) bridge: per route or from the saved setting (Go sheet: Fastest / Less 
       " route choices list Fastest and Less stops side by side with their stops and extra minutes")
 
 nav = (ROOT / "apps/nav/nav.js").read_text()
-assert "quick: reason === 'reroute', avoid" in nav and "$('routeStyle').onclick = toggleStyle" in nav
+assert "quick: reason === 'reroute' || reason === 'first_fix', avoid" in nav and "$('routeStyle').onclick = toggleStyle" in nav
 assert "chooseRoute(d, keep)" in nav and "/api/route/options" in nav and "state.routeChoice = { style: o.style" in nav
 en = json.loads((ROOT / "apps/common/i18n.json").read_text())["en"]
 assert en["nav.style_fastest"] == "Fastest" and en["nav.style_manual"] == "Less stops"

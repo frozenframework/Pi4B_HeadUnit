@@ -11,7 +11,7 @@ bridge = (ROOT / "bin/hu-bridge.py").read_text()
 assert '"activeRoute": None' in bridge and "hu_safe.write_atomic" in bridge.split("def write_json", 1)[1].split("def ", 1)[0]
 assert re.search(r"function endRoute\(arrived = false\) \{\n  logEvent\('route_end', \{ arrived \}\);\n  forgetRoute\(\);", nav), "arriving / End route clears it"
 assert "if (state.route && state.dest) rememberRoute();" in nav and "rememberRoute(c.dest)" in nav and "if (reason !== 'preview') rememberRoute(dest);" in nav
-assert "else if (!PREVIEW && !SIM) resumeRoute();" in nav and "(reason === 'reroute' || reason === 'resume') && state.routeChoice" in nav
+assert "else if (!PREVIEW && !SIM) resumeRoute();" in nav and "(reason === 'reroute' || reason === 'resume' || reason === 'first_fix') && state.routeChoice" in nav
 print("1) kept when a route starts / reroutes / every 2 min while driving; cleared on arrival or End route; resumed at start")
 
 if not shutil.which("node"):
