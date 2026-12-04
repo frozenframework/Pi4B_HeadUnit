@@ -158,6 +158,7 @@ class GPS:
         self.fix = {"mode": 0}
         self.devices = {}             # path -> driver, from gpsd's DEVICES / DEVICE reports
         self.seen = self.used = 0     # satellites in view / used, from SKY
+        self.snr = None               # average signal of the satellites used (dB-Hz): ~40+ good sky, under ~30 weak (dash, roof, rain)
         self.systems = {}             # "GLONASS": [in view, used]
         self.connected = False; self.error = ""; self.since = time.time()
         self.subscribers = set()
@@ -166,7 +167,7 @@ class GPS:
         state = ("fix" if (self.fix.get("mode") or 0) >= 2 and self.fix.get("lat") is not None
                  else "searching" if self.devices else "no_gpsd" if not self.connected else "no_receiver")
         return {**self.fix, "state": state, "receivers": len(self.devices), "drivers": sorted({d for d in self.devices.values() if d}),
-                "seen": self.seen, "used": self.used, "systems": self.systems, "since": int(self.since), **({"error": self.error} if self.error else {})}
+                "seen": self.seen, "used": self.used, "systems": self.systems, "since": int(self.since), "snr": self.snr, **({"error": self.error} if self.error else {})}
     def _push(self):
         data = json.dumps(self.info())
         for q in list(self.subscribers):
@@ -177,7 +178,12 @@ class GPS:
         if cls == "TPV":
             was = self.fix.get("mode") or 0
             self.fix = {k: msg.get(k) for k in ("mode", "lat", "lon", "speed", "track", "alt", "time", "eph")}
-            if ((self.fix.get("mode") or 0) >= 2) != (was >= 2): self.since = time.time()
+            if ((self.fix.get("mode") or 0) >= 2) != (was >= 2):
+                lasted = time.time() - self.since; self.since = time.time()
+                if (self.fix.get("mode") or 0) >= 2:                  # a position again: after how long, how many satellites
+                    usage("gps_fix", after_s=round(lasted), used=self.used, seen=self.seen, snr=self.snr, eph=self.fix.get("eph") and round(self.fix["eph"]))
+                elif self.connected:
+                    usage("gps_lost", had_s=round(lasted), used=self.used, seen=self.seen, snr=self.snr)
             if msg.get("device") and msg["device"] not in self.devices: self.devices[msg["device"]] = msg.get("driver", "")
             return True
         if cls == "DEVICES":
@@ -196,6 +202,8 @@ class GPS:
                 systems = {}
                 for sat in sats:
                     c = systems.setdefault(gnss_of(sat), [0, 0]); c[0] += 1; c[1] += 1 if sat.get("used") else 0
+                ss = [x["ss"] for x in sats if x.get("used") and x.get("ss")] or [x["ss"] for x in sats if x.get("ss")]
+                self.snr = round(sum(ss) / len(ss)) if ss else None
             changed = (seen, used, systems) != (self.seen, self.used, self.systems)
             self.seen, self.used, self.systems = seen, used, systems
             return changed and (self.fix.get("mode") or 0) < 2       # (with a fix, TPV already updates the map)
@@ -222,6 +230,15 @@ class GPS:
             await asyncio.sleep(3)
 
 gps = GPS()
+
+async def gps_log():
+    """Once a minute, how the GPS is doing (no position): fix or not, satellites used / in view, their
+    average signal, its own error estimate. Shows in the usage log whether the receiver's spot sees the sky."""
+    while True:
+        await asyncio.sleep(60)
+        f = gps.fix
+        usage("gps", mode=f.get("mode") or 0, used=gps.used, seen=gps.seen, snr=gps.snr,
+              eph=f.get("eph") and round(f["eph"]), speed=f.get("speed") and round(f["speed"]))
 
 async def gps_stream(request):
     resp = web.StreamResponse(headers={"Content-Type": "text/event-stream", "Cache-Control": "no-cache"})
@@ -1922,6 +1939,7 @@ def hudiy_hotspot_guard():
 async def on_start(app):
     voices.play_cmd = narrator_cmd()                    # (the Narrator level from the first prompt, before the sound routing starts)
     app["gps"] = asyncio.create_task(gps.run())
+    app["gpslog"] = asyncio.create_task(gps_log())
     app["media"] = asyncio.create_task(media_watch(app))
     app["export"] = asyncio.create_task(export_watch(app))
     app["daynight"] = asyncio.create_task(day_night_watch())

@@ -527,7 +527,8 @@
   "nav.phone_on": "Phone · connected (calls, contacts)",
   "nav.phone_off": "Phone · not connected",
   "nav.phone_reconnect": "Reconnect",
-  "set.bt_err_busy_other": "it's playing from another device (your phone?): disconnect it there, or put it in pairing mode, then Connect"
+  "set.bt_err_busy_other": "it's playing from another device (your phone?): disconnect it there, or put it in pairing mode, then Connect",
+  "nav.gps_chip": "GPS: no position for {time} · {n} satellites seen, {used} used. After hours parked it can take several minutes; restarting doesn't speed it up."
  },
  "es": {
   "common.back": "Atrás",
@@ -1056,7 +1057,8 @@
   "nav.phone_on": "Teléfono · conectado (llamadas, contactos)",
   "nav.phone_off": "Teléfono · no conectado",
   "nav.phone_reconnect": "Reconectar",
-  "set.bt_err_busy_other": "está reproduciendo desde otro dispositivo (¿su teléfono?): desconéctelo allí o póngalo en modo de emparejamiento y luego Conectar"
+  "set.bt_err_busy_other": "está reproduciendo desde otro dispositivo (¿su teléfono?): desconéctelo allí o póngalo en modo de emparejamiento y luego Conectar",
+  "nav.gps_chip": "GPS: sin posición desde hace {time} · {n} satélites vistos, {used} usados. Tras horas estacionado puede tardar varios minutos; reiniciar no lo acelera."
  },
  "zh": {
   "common.back": "返回",
@@ -1606,7 +1608,8 @@
   "nav.phone_on": "手机 · 已连接（通话、联系人）",
   "nav.phone_off": "手机 · 未连接",
   "nav.phone_reconnect": "重新连接",
-  "set.bt_err_busy_other": "它正在播放另一台设备（您的手机？）的声音：先在那边断开，或让它进入配对模式，然后点连接"
+  "set.bt_err_busy_other": "它正在播放另一台设备（您的手机？）的声音：先在那边断开，或让它进入配对模式，然后点连接",
+  "nav.gps_chip": "GPS：已 {time} 无定位 · 看到 {n} 颗卫星，使用 {used} 颗。停放数小时后可能需要几分钟；重启不会加快。"
  },
  "tl": {
   "common.back": "Bumalik",
@@ -2156,7 +2159,8 @@
   "nav.phone_on": "Telepono · nakakonekta (tawag, contacts)",
   "nav.phone_off": "Telepono · hindi nakakonekta",
   "nav.phone_reconnect": "Ikonekta ulit",
-  "set.bt_err_busy_other": "nagpe-play ito mula sa ibang device (ang telepono mo?): i-disconnect doon, o ilagay sa pairing mode, saka Ikonekta"
+  "set.bt_err_busy_other": "nagpe-play ito mula sa ibang device (ang telepono mo?): i-disconnect doon, o ilagay sa pairing mode, saka Ikonekta",
+  "nav.gps_chip": "GPS: walang posisyon sa loob ng {time} · {n} satellite ang nakikita, {used} ang gamit. Pagkatapos ng ilang oras na nakaparada, ilang minuto ito; hindi ito pinabibilis ng pag-restart."
  },
  "vi": {
   "common.back": "Quay lại",
@@ -2685,7 +2689,8 @@
   "nav.phone_on": "Điện thoại · đã kết nối (cuộc gọi, danh bạ)",
   "nav.phone_off": "Điện thoại · chưa kết nối",
   "nav.phone_reconnect": "Kết nối lại",
-  "set.bt_err_busy_other": "nó đang phát từ thiết bị khác (điện thoại của bạn?): ngắt kết nối ở đó hoặc bật chế độ ghép đôi, rồi Kết nối"
+  "set.bt_err_busy_other": "nó đang phát từ thiết bị khác (điện thoại của bạn?): ngắt kết nối ở đó hoặc bật chế độ ghép đôi, rồi Kết nối",
+  "nav.gps_chip": "GPS: chưa có vị trí trong {time} · thấy {n} vệ tinh, dùng {used}. Sau nhiều giờ đỗ xe có thể mất vài phút; khởi động lại không nhanh hơn."
  },
  "ar": {
   "common.back": "رجوع",
@@ -3214,7 +3219,8 @@
   "nav.phone_on": "الهاتف · متصل (مكالمات، جهات اتصال)",
   "nav.phone_off": "الهاتف · غير متصل",
   "nav.phone_reconnect": "إعادة الاتصال",
-  "set.bt_err_busy_other": "إنه يشغّل من جهاز آخر (هاتفك؟): افصله هناك أو ضعه في وضع الاقتران، ثم اتصال"
+  "set.bt_err_busy_other": "إنه يشغّل من جهاز آخر (هاتفك؟): افصله هناك أو ضعه في وضع الاقتران، ثم اتصال",
+  "nav.gps_chip": "GPS: لا موقع منذ {time} · {n} أقمار مرئية، {used} مستخدمة. بعد ساعات من التوقف قد يستغرق دقائق؛ إعادة التشغيل لا تسرّعه."
  },
  "fr": {
   "common.back": "Retour",
@@ -3743,7 +3749,8 @@
   "nav.phone_on": "Téléphone · connecté (appels, contacts)",
   "nav.phone_off": "Téléphone · non connecté",
   "nav.phone_reconnect": "Reconnecter",
-  "set.bt_err_busy_other": "il joue depuis un autre appareil (votre téléphone ?) : déconnectez-le là-bas ou mettez-le en mode appairage, puis Connecter"
+  "set.bt_err_busy_other": "il joue depuis un autre appareil (votre téléphone ?) : déconnectez-le là-bas ou mettez-le en mode appairage, puis Connecter",
+  "nav.gps_chip": "GPS : pas de position depuis {time} · {n} satellites vus, {used} utilisés. Après des heures à l'arrêt, cela peut prendre plusieurs minutes ; redémarrer n'accélère rien."
  },
  "ko": {
   "common.back": "뒤로",
@@ -4272,7 +4279,8 @@
   "nav.phone_on": "휴대폰 · 연결됨(통화, 연락처)",
   "nav.phone_off": "휴대폰 · 연결 안 됨",
   "nav.phone_reconnect": "다시 연결",
-  "set.bt_err_busy_other": "다른 기기(휴대폰?)에서 재생 중입니다: 그쪽에서 연결을 끊거나 페어링 모드로 한 뒤 연결하세요"
+  "set.bt_err_busy_other": "다른 기기(휴대폰?)에서 재생 중입니다: 그쪽에서 연결을 끊거나 페어링 모드로 한 뒤 연결하세요",
+  "nav.gps_chip": "GPS: {time} 동안 위치 없음 · 위성 {n}개 보임, {used}개 사용. 몇 시간 주차 후에는 몇 분 걸릴 수 있으며, 다시 시작해도 빨라지지 않습니다."
  },
  "pt": {
   "common.back": "Voltar",
@@ -4801,7 +4809,8 @@
   "nav.phone_on": "Celular · conectado (chamadas, contatos)",
   "nav.phone_off": "Celular · não conectado",
   "nav.phone_reconnect": "Reconectar",
-  "set.bt_err_busy_other": "está tocando de outro aparelho (seu celular?): desconecte lá ou coloque em modo de pareamento e depois Conectar"
+  "set.bt_err_busy_other": "está tocando de outro aparelho (seu celular?): desconecte lá ou coloque em modo de pareamento e depois Conectar",
+  "nav.gps_chip": "GPS: sem posição há {time} · {n} satélites vistos, {used} usados. Depois de horas parado pode levar alguns minutos; reiniciar não acelera."
  },
  "hi": {
   "common.back": "वापस",
@@ -5330,6 +5339,7 @@
   "nav.phone_on": "फ़ोन · जुड़ा है (कॉल, संपर्क)",
   "nav.phone_off": "फ़ोन · जुड़ा नहीं",
   "nav.phone_reconnect": "फिर से जोड़ें",
-  "set.bt_err_busy_other": "यह किसी दूसरे डिवाइस (आपका फ़ोन?) से चल रहा है: वहाँ डिस्कनेक्ट करें या पेयरिंग मोड में डालें, फिर जोड़ें"
+  "set.bt_err_busy_other": "यह किसी दूसरे डिवाइस (आपका फ़ोन?) से चल रहा है: वहाँ डिस्कनेक्ट करें या पेयरिंग मोड में डालें, फिर जोड़ें",
+  "nav.gps_chip": "GPS: {time} से कोई स्थिति नहीं · {n} उपग्रह दिखे, {used} उपयोग में। घंटों खड़े रहने के बाद कुछ मिनट लग सकते हैं; रीस्टार्ट से जल्दी नहीं होता।"
  }
 }

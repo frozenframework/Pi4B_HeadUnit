@@ -324,6 +324,7 @@ function startGps() {
   es.onmessage = (e) => {
     const f = JSON.parse(e.data);
     state.gps = f;
+    gpsChip(f);
     if (!(f.mode >= 2) || f.lat == null) { $('speed').textContent = '--'; return; }
     if (!fixGood(f)) return;
     onFix([f.lon, f.lat], f.track, f.speed || 0);
@@ -350,6 +351,16 @@ function fixGood(f) {
       waited_s: Math.round((now - gpsStart.first) / 1000), from_last_m: last ? Math.round(hav(last, [f.lon, f.lat]) / 10) * 10 : null });
   }
   return true;
+}
+// No position for more than 20 s: say what the GPS is doing (satellites seen, how long), so a long first fix
+// after the car sat for hours isn't taken for a frozen head unit - and restarting doesn't help it.
+function gpsChip(f) {
+  const chip = $('gpsChip'), lost = !(f.mode >= 2) || f.lat == null;
+  const secs = Math.max(0, Math.round(Date.now() / 1000 - (f.since || Date.now() / 1000)));
+  if (!lost || secs < 20 || SIM || PREVIEW) { chip.classList.add('hidden'); return; }
+  const mins = Math.floor(secs / 60);
+  chip.textContent = f.state === 'searching' ? t('nav.gps_chip', { n: f.seen || 0, used: f.used || 0, time: mins ? `${mins} min` : `${secs} s` }) : gpsWaiting(f);
+  chip.classList.remove('hidden');
 }
 // why there's no position yet (bin/hu-bridge.py GPS.info)
 function gpsWaiting(g = state.gps) {
