@@ -80,5 +80,11 @@ assert day(L, "2026-12-03")[-1]["event"] == "boot" and day(L, "2026-12-03")[-1][
 print("3) an earlier start's waiting events (power cut before the clock was set) go in marked clock=unset")
 
 assert 'app["clock"] = asyncio.create_task(clock_watch())' in br and "if not _clk[\"ok\"] and not _clock.get(\"off\"): return s.get(\"theme\")" in br
-print("4) the bridge watches for the clock; the day/night skins wait for it too")
+assert 'usage("clock_ok", how=_clk["how"], at_start=True)' in br, "how the clock was set, also when it was right before the bridge started"
+# waits at start-up go by the Pi's running time: the clock is set hours forward a few seconds into a start
+for f, needle in [("bin/hu-update.py", "deadline = time.monotonic() + float(E(\"HU_VERIFY_SECONDS\""), ("bin/hu-gps-setup.py", "end = time.monotonic() + seconds"),
+                  ("bin/hu-bridge.py", "end = time.monotonic() + limit"), ("bin/hu-preload.py", "deadline = time.monotonic()"),
+                  ("bin/hu-hudiy-start.py", "time.monotonic() + wait"), ("bin/hu_hudiy_api.py", "deadline = time.monotonic() + timeout")]:
+    assert needle in (ROOT / f).read_text(), (f, needle)
+print("4) the bridge watches for the clock (and says how it was set); the day/night skins wait for it; start-up waits ignore the jump")
 print("clock log: all tests passed")

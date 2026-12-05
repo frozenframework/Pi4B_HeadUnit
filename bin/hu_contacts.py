@@ -205,8 +205,8 @@ class Bus:
             transfer, props = call(sess, PB, "PullAll", "sa{sv}",
                                    ("", {"Format": ("s", "vcard30"), "Fields": ("as", ["VERSION", "FN", "N", "TEL", "ADR"])}))
             fname = link.plain(props.get("Filename"))
-            t0 = time.time()
-            while time.time() - t0 < timeout:
+            t0 = time.monotonic()
+            while time.monotonic() - t0 < timeout:
                 try:
                     st = link.plain(link.call(transfer, "org.freedesktop.DBus.Properties", "Get", "ss",
                                               ("org.bluez.obex.Transfer1", "Status"))[0])

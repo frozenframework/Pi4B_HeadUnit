@@ -116,9 +116,9 @@ def send_once(name, messages, host="127.0.0.1", port=None, timeout=3):
     try:
         with socket.create_connection((host, port or api_port()), timeout=timeout) as s:
             s.sendall(frame(HELLO_REQUEST, hello_request(name)))
-            deadline = time.time() + timeout
+            deadline = time.monotonic() + timeout
             while True:
-                if time.time() > deadline: return False
+                if time.monotonic() > deadline: return False
                 mid, body = _recv_frame(s)
                 if mid == PING: s.sendall(frame(PONG))
                 elif mid == HELLO_RESPONSE:

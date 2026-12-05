@@ -217,8 +217,8 @@ def service():
     except (KeyError, ImportError):
         pass
     marks = Path(os.environ.get("HU_BOOT_MARKS", f"/run/user/{uid}/headunit-boot.json"))
-    deadline = time.time() + float(os.environ.get("HU_PRELOAD_WAIT", "240"))
-    while time.time() < deadline:
+    deadline = time.monotonic() + float(os.environ.get("HU_PRELOAD_WAIT", "240"))
+    while time.monotonic() < deadline:
         try:
             if "map" in json.loads(marks.read_text()).get("marks", {}): break
         except (OSError, ValueError):

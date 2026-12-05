@@ -315,8 +315,10 @@ def verify():
     st = rj(STATE, {})
     v = st.get("trial")
     if not v: return 0
-    deadline = time.time() + float(E("HU_VERIFY_SECONDS", "240"))
-    while time.time() < deadline:
+    # the Pi's running time, not the clock: the GPS sets the clock hours forward a few seconds into a start
+    # (bin/hu-gps-time.py), which would end the wait at once - and roll a good update back
+    deadline = time.monotonic() + float(E("HU_VERIFY_SECONDS", "240"))
+    while time.monotonic() < deadline:
         if healthy(v):
             promote(); STATE.unlink(missing_ok=True)
             prune(keep=[v, st.get("previous", "")])

@@ -41,8 +41,8 @@ def open_map(wait=60):
     """Wait for Hudiy's API, then dispatch the map action once."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from hu_hudiy_api import api_port, send_once, DISPATCH_ACTION, dispatch_action
-    port, end = api_port(), time.time() + wait
-    while time.time() < end:
+    port, end = api_port(), time.monotonic() + wait
+    while time.monotonic() < end:
         try:
             socket.create_connection(("127.0.0.1", port), timeout=1).close(); break
         except OSError:

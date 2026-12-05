@@ -82,12 +82,12 @@ class Gpsd:
         self.s.sendall(b'?WATCH={"enable":true,"json":true,"raw":1}\n')
         self.buf = b""
     def lines(self, seconds):
-        end = time.time() + seconds
-        while time.time() < end:
+        end = time.monotonic() + seconds        # (not the clock: hu-gps-time.py sets it hours forward right about now)
+        while time.monotonic() < end:
             while b"\n" in self.buf:
                 line, self.buf = self.buf.split(b"\n", 1)
                 yield line.decode(errors="replace").strip()
-            self.s.settimeout(max(0.05, end - time.time()))
+            self.s.settimeout(max(0.05, end - time.monotonic()))
             try: chunk = self.s.recv(4096)
             except socket.timeout: return
             if not chunk: return
@@ -201,11 +201,11 @@ def mtk(g, dev, want):
     now = mtk_mode(g, dev); last = read_last()
     if now is not None and (now == mtk_wanted_code(want) or now == last.get("left")):
         on = ["gps"] + [n for n, b in zip(("glonass", "galileo"), now.split(",")[1:3]) if b == "1"]
-        return on, ("" if now == mtk_wanted_code(want) else "as the receiver keeps it ({})".format(", ".join(NAMES[x] for x in on))), "kept"
+        return on, ("" if now == mtk_wanted_code(want) else "as the receiver keeps it ({})".format(", ".join(NAMES[x] for x in on))), "kept", now
     got, note = mtk_set(g, dev, want)
     after = mtk_mode(g, dev)
     if after is not None: save_last({"asked": mtk_wanted_code(want), "left": after})
-    return got, note, "set"
+    return got, note, "set", now
 
 def mtk_set(g, dev, want):
     tries = [want] + [w for w in (["gps", "glonass"], ["gps"]) if len(w) < len(want)]
@@ -245,7 +245,7 @@ def main():
         k = kind(driver, sub, vid)
         res.update(driver=driver, chip=k)
         if k == "mtk":
-            got, note, how = mtk(g, dev, want); res["how"] = how
+            got, note, how, was = mtk(g, dev, want); res.update(how=how, was=was)      # (was: its $PMTK355 answer)
             ant = mtk_antenna(g, dev)
             if ant: res["antenna"] = ant
         elif k == "ublox8": got, note = ublox8(dev, want)
@@ -253,7 +253,7 @@ def main():
         else: got, note = None, f"unknown receiver ({driver or 'not identified'}): left as it is"
         # what the receiver actually tracks settles it: no answer to the command (or none sent) but
         # GLONASS / Galileo satellites in its sky report means they're on
-        if k in ("mtk", "ublox8") and (got is None or note):
+        if k in ("mtk", "ublox8") and (got is None or (note and res.get("how") != "kept")):
             sky = systems_in_sky(g, SKY_S)
             if sky:
                 res["seen"] = sorted(sky)

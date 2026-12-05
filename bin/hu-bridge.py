@@ -549,8 +549,8 @@ UPDATE_APPLIED = Path(C("UPDATE_APPLIED", "/run/headunit-update-applied.json")) 
 async def map_up(limit):
     """Wait until the map is on screen this start (or `limit` seconds): background jobs that read a lot
     from the SD card or keep a CPU core busy start after it, so they don't slow the start down."""
-    end = time.time() + limit
-    while time.time() < end and "map" not in hu_boot.marks():
+    end = time.monotonic() + limit
+    while time.monotonic() < end and "map" not in hu_boot.marks():
         await asyncio.sleep(1)
 async def boot_api(request):
     """GET: this start's timeline and the last ones. POST {mark: "map"}: the map is on screen (the nav
@@ -1660,8 +1660,8 @@ async def places_api(request):
 async def parked_watch():
     """Where the car starts from = where it was parked: remembered so places you stop at often (even
     without using the map to get there) are offered for saving. One record per start."""
-    end = time.time() + 600
-    while time.time() < end:
+    end = time.monotonic() + 600
+    while time.monotonic() < end:
         f = gps.fix
         if f.get("mode", 0) >= 2 and f.get("lat") is not None and (f.get("speed") or 0) < 2:
             places.record("parked", [f["lon"], f["lat"]]); return
@@ -2072,6 +2072,7 @@ async def on_start(app):
         voice_preload()                              # and its most common lines, kept (once per voice)
     app["zips"] = asyncio.create_task(later())
     usage("bridge_start", vehicle=C("VEHICLE_ID", ""))
+    if _clk["ok"] and _clk["how"]: usage("clock_ok", how=_clk["how"], at_start=True)    # (right before the bridge started: how)
     asyncio.get_running_loop().run_in_executor(None, hudiy_hotspot_guard)
     if C("PHONE_LINK", "1") == "1":
         try: start_phone_link()

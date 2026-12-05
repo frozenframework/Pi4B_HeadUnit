@@ -162,8 +162,21 @@ r, sent = run_setup(MTK, pmtk_ack([1, 1, 0]), last=last)          # a chip witho
 assert [x[:18] for x in s353(sent)] == [b"$PMTK353,1,1,1,0,0", b"$PMTK353,1,1,0,0,0"] and r["systems"] == ["GPS", "GLONASS"], (r, sent)
 assert json.loads(last.read_text()) == {"asked": "1,1,1", "left": "1,1,0"}
 # the next start: the coin cell kept it - asked, not set again (setting restarts the receiver: its warm start lost)
-r, sent = run_setup(MTK, pmtk_ack([1, 1, 0], mode="1,1,0", ant=3), last=last)
-assert s353(sent) == [] and r["how"] == "kept" and r["systems"] == ["GPS", "GLONASS"] and r["antenna"] == "external", (r, sent)
+r, sent = run_setup(MTK, pmtk_ack([1, 1, 0], mode="1,1,0", ant=3), last=last, sky=[{"gnssid": 0, "svid": 5}, {"gnssid": 6, "svid": 70}])
+assert s353(sent) == [] and r["how"] == "kept" and r["was"] == "1,1,0" and r["systems"] == ["GPS", "GLONASS"] and r["antenna"] == "external", (r, sent)
+assert r["note"].startswith("as the receiver keeps it"), r                     # (not "the receiver didn't confirm")
+# the clock set hours forward while it waits for the receiver's answer (hu-gps-time.py, a few seconds into
+# every start): the wait goes by the Pi's running time - 1.2.71 cut it short and set the receiver again
+import importlib.util
+spec = importlib.util.spec_from_file_location("gs", ROOT / "bin/hu-gps-setup.py"); gs = importlib.util.module_from_spec(spec); spec.loader.exec_module(gs)
+srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(1)
+def late():
+    c, _ = srv.accept(); c.recv(200); time.sleep(0.6); c.sendall(b"$PMTK001,355,3,1,1,0,0*00\r\n"); time.sleep(1); c.close()
+threading.Thread(target=late, daemon=True).start()
+gs.GPSD = f"127.0.0.1:{srv.getsockname()[1]}"; g = gs.Gpsd()
+real = time.time; gs.time = type("T", (), {"time": staticmethod(lambda: real() + 64002), "monotonic": staticmethod(time.monotonic), "sleep": staticmethod(time.sleep)})
+assert any(l.startswith("$PMTK001,355") for l in g.lines(2)), "a clock jump doesn't end the wait"
+g.close(); srv.close()
 r, sent = run_setup(MTK, pmtk_ack([1, 1, 1], mode="1,1,1", ant=2))
 assert s353(sent) == [] and r["how"] == "kept" and r["systems"] == ["GPS", "GLONASS", "Galileo"] and r["note"] == "" and r["antenna"] == "internal", (r, sent)
 r, sent = run_setup(MTK, pmtk_ack([1, 1, 1], mode="1,0,0"), last=last)   # the battery went flat: factory settings, set again
