@@ -186,6 +186,37 @@ new_hw = H.match_line(with_actor(lambda a: a) and state["a"], [[-95.45, 30.30], 
 assert new_hw in moved.predict(H.bucket(clock["t"] - 4 * 3600 - H.LIVE_TTL - 60)) or new_hw in moved.free_speeds(), "I-45's history moved to its new id"
 print("8) restarts clear stale speeds; a new map: the history follows each road to its new id")
 
+# 8b) a starting profile from Google Maps Timeline (tools/timeline-traffic.py on your computer -> the head unit)
+TL = T / "tl.json"
+TL.write_text(json.dumps([
+    {"startTime": "2026-12-01T07:00:00.000-06:00", "endTime": "2026-12-01T07:15:00.000-06:00",
+     "activity": {"start": "geo:30.301,-95.450", "end": "geo:30.399,-95.450", "distanceMeters": "10900", "topCandidate": {"type": "in passenger vehicle"}}},
+    {"startTime": "2026-12-01T07:00:00.000-06:00", "endTime": "2026-12-01T08:00:00.000-06:00",
+     "timelinePath": [{"point": "geo:30.334,-95.450", "durationMinutesOffsetFromStartTime": "5"},
+                      {"point": "geo:30.367,-95.450", "durationMinutesOffsetFromStartTime": "10"}]},
+    {"startTime": "2026-12-02T07:00:00.000-06:00", "endTime": "2026-12-02T07:02:00.000-06:00",       # (too short)
+     "activity": {"start": "geo:30.301,-95.450", "end": "geo:30.305,-95.450", "distanceMeters": "450", "topCandidate": {"type": "in passenger vehicle"}}},
+    {"startTime": "2026-12-01T09:00:00.000-06:00", "endTime": "2026-12-01T09:30:00.000-06:00", "visit": {"topCandidate": {"placeLocation": "geo:30.4,-95.45"}}},
+    {"startTime": "2026-12-01T10:00:00.000-06:00", "endTime": "2026-12-01T10:20:00.000-06:00",
+     "activity": {"start": "geo:30.301,-95.450", "end": "geo:30.399,-95.450", "distanceMeters": "10900", "topCandidate": {"type": "walking"}}}]))
+SEED = T / "traffic-seed.json"
+subprocess.run([sys.executable, str(ROOT / "tools/timeline-traffic.py"), str(TL), str(TILES), "-o", str(SEED)], check=True, capture_output=True)
+seed = json.loads(SEED.read_text())
+assert seed["format"] == 1 and seed["stats"]["used"] == 1 and seed["stats"]["skipped_short"] == 1, seed["stats"]
+sp = {(e, h): k for e, h, k, w in seed["speeds"]}; I45 = H.match_line(with_actor(lambda a: a), [[-95.45, 30.30], [-95.45, 30.40]])[0]["edge"]
+assert list(sp) == [(I45, 31)] and 40 < sp[(I45, 31)] < 48, sp          # 11 km in 15 min, Tuesday 7:00 (Central)
+assert "2026-12" not in SEED.read_text() and "visit" not in SEED.read_text(), "no dates, no places visited"
+(E3.inbox).mkdir(exist_ok=True); shutil.copy(SEED, E3.inbox / "seed-1.json")
+usb = T / "media" / "STICK"; usb.mkdir(parents=True); shutil.copy(SEED, usb / "traffic-seed.json"); E3.media_root = T / "media"
+(E3.inbox / "junk.json").write_text("{}")
+n = E3.imports()
+assert n == 1 and not (E3.inbox / "seed-1.json").exists() and (usb / "traffic-seed.json").exists(), "once (same file twice), inbox emptied, the stick left alone"
+assert (E3.inbox / "junk.bad").exists() and E3.imports() == 0
+got = H.Profile(T / "eng" / "profile.sqlite").predict(31)
+assert I45 in got and got[I45] < 90, got
+assert E3.status()["imported"]["roads"] == 1
+print("8b) Google Maps Timeline drives -> per road and hour of the week speeds (no dates or places), merged once from Wi-Fi or a USB stick")
+
 # 9) the bridge, Settings and diagnostics
 br = (ROOT / "bin/hu-bridge.py").read_text(); nav = (ROOT / "apps/nav/nav.js").read_text()
 th = (ROOT / "apps/theme/theme.js").read_text(); html = (ROOT / "apps/theme/index.html").read_text()

@@ -278,6 +278,11 @@ direction, made sparse beside the routing data in `/var/lib/headunit/traffic`), 
   At most 15,000 TomTom questions a month and 600 a day (`TRAFFIC_TOMTOM_MONTH` / `TRAFFIC_TOMTOM_DAY` in
   headunit.conf); one question covers a whole road segment.
 - **What's kept**: an average speed per road and hour of the week (no trips). *Forget history* clears it.
+- **A head start from Google Maps Timeline** (your past drives): export it on the phone (Google Maps >
+  Settings > Personal content > Export Timeline data), then on your computer
+  `python3 tools/timeline-traffic.py Timeline.json HEADUNIT_MAPS/valhalla_tiles.tar -o traffic-seed.json` and
+  `python3 tools/push-traffic.py traffic-seed.json --host miata-headunit.local` (or copy traffic-seed.json to
+  the top of a USB stick and plug it in). Only per-road, per-hour speeds leave your computer.
 
 ### Backup camera (Frontier)
 Factory Nissan camera → Axxess AXBUCS-NI326V (powers the camera with 6 V) → RCA → USB capture stick

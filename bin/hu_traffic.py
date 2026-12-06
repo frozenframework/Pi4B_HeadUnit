@@ -212,6 +212,30 @@ class Profile:
                 else:
                     self.db.execute("INSERT INTO speed VALUES (?,?,?,?,?,?)", (edge, h, kph, wgt, src, now))
             self.db.commit()
+    def import_seed(self, seed, map_id, same_map, src="timeline"):
+        """A starting profile made elsewhere (tools/timeline-traffic.py): roads [edge, way, heading, lon, lat,
+        base_kph] and speeds [edge, hour, kph, weight], merged like seen speeds. Made on the same map (built
+        stamp): its road ids are this map's; else they're found again (remap)."""
+        roads, speeds = seed.get("roads") or [], seed.get("speeds") or []
+        tag = map_id if same_map else "seed"
+        with self.lock:
+            for r in roads:
+                edge, way, heading, lon, lat, base = (list(r) + [None] * 6)[:6]
+                self.db.execute("""INSERT INTO road (edge, way, heading, lon, lat, map, base_kph) VALUES (?,?,?,?,?,?,?)
+                                   ON CONFLICT(edge) DO UPDATE SET way=coalesce(way, excluded.way), heading=coalesce(heading, excluded.heading),
+                                   lon=coalesce(lon, excluded.lon), lat=coalesce(lat, excluded.lat), base_kph=coalesce(base_kph, excluded.base_kph),
+                                   map=CASE WHEN map IS NULL THEN excluded.map ELSE map END""",
+                                (int(edge), way, None if heading is None else int(heading), lon, lat, tag, base))
+            for edge, hour, kph, w in speeds:
+                if not (0 <= int(hour) < BUCKETS) or not (0 < float(kph) < 250) or float(w) <= 0: continue
+                r = self.db.execute("SELECT kph, n FROM speed WHERE edge=? AND hour=?", (int(edge), int(hour))).fetchone()
+                if r:
+                    n = min(self.MAX_N, r[1] + w); k = r[0] + (kph - r[0]) * w / n
+                    self.db.execute("UPDATE speed SET kph=?, n=? WHERE edge=? AND hour=?", (k, n, int(edge), int(hour)))
+                else:
+                    self.db.execute("INSERT INTO speed VALUES (?,?,?,?,?,?)", (int(edge), int(hour), float(kph), float(w), src, int(time.time())))
+            self.db.commit()
+        return len(roads), len(speeds)
     def predict(self, hour=None):
         """{edge: kph} for this hour of the week; roads with nothing for it borrow the same hour of the
         other weekdays (Mon-Fri) or weekend days, then the hours either side. Pulled toward the map's own
@@ -379,13 +403,16 @@ class Engine:
     PER_CYCLE = 4                                       # TomTom questions at most per cycle
     DT_EVERY = 15 * 60                                  # DriveTexas: every 15 minutes while online
     def __init__(self, folder, tiles_tar, with_actor, enabled, key_file, log=None, usage=None, http=None, online=None,
-                 status_file=None, conf=None, now=time.time):
+                 status_file=None, conf=None, now=time.time, media_root=None, manifest=None):
         self.dir = Path(folder); self.dir.mkdir(parents=True, exist_ok=True)
         self.tiles, self.tar_path = Path(tiles_tar), self.dir / "traffic.tar"
         self.with_actor, self.enabled, self.key_file = with_actor, enabled, Path(key_file)
         self.log = log or (lambda *a: None); self.usage = usage or (lambda *a, **k: None)
         self.http, self.online_fn, self.now = http or http_get, online or online_now, now
         self.status_file = Path(status_file) if status_file else None
+        self.inbox = self.dir / "import"                  # starting profiles: tools/push-traffic.py puts them here
+        self.media_root = Path(media_root) if media_root else None      # (or a USB stick: traffic-seed*.json at its top)
+        self.manifest = Path(manifest) if manifest else self.dir.parent / "maps" / "manifest.json"
         conf = conf or {}
         self.month_cap, self.day_cap = int(conf.get("TRAFFIC_TOMTOM_MONTH", 15000)), int(conf.get("TRAFFIC_TOMTOM_DAY", 600))
         self.profile = Profile(self.dir / "profile.sqlite")
@@ -468,6 +495,8 @@ class Engine:
             if moved or lost: self.log(f"traffic: new map: {moved} roads found again, {lost} gone")
         except Exception as e:
             self.log(f"traffic: remap: {e}")
+        try: self.imports()
+        except Exception as e: self.st["error"] = f"import: {e}"[:200]
         if self.route and self.now() > self.route["until"]: self.end_route()
         try: self.learn()
         except Exception as e: self.st["error"] = f"learn: {e}"[:200]
@@ -477,6 +506,33 @@ class Engine:
             try: self.drivetexas()
             except Exception as e: self.st["error"] = self._scrub(f"drivetexas: {e}")
         self.apply(); self._status(on=True)
+
+    def imports(self):
+        """Starting profiles waiting in the inbox or on a USB stick: merged once each (by content)."""
+        import hashlib
+        files = sorted(self.inbox.glob("*.json")) if self.inbox.exists() else []
+        if self.media_root and self.media_root.exists():
+            files += sorted(self.media_root.glob("*/traffic-seed*.json"))
+        done = json.loads(self.profile.meta("imported") or "[]"); n = 0
+        for f in files:
+            try:
+                if f.stat().st_size > 300 << 20: continue
+                raw = f.read_bytes(); h = hashlib.sha1(raw).hexdigest()[:16]
+                if h not in done:
+                    seed = json.loads(raw)
+                    if seed.get("format") != 1 or not isinstance(seed.get("speeds"), list): raise ValueError("not a traffic seed")
+                    try: built = json.loads(self.manifest.read_text()).get("built")
+                    except (OSError, ValueError): built = None
+                    roads, speeds = self.profile.import_seed(seed, self.map_id(), bool(built) and seed.get("built") == built,
+                                                             src=str(seed.get("source", "seed"))[:20])
+                    done = (done + [h])[-50:]; self.profile.meta("imported", json.dumps(done)); self._pred = None; n += 1
+                    self.st["imported"] = {"roads": roads, "speeds": speeds, "at": int(self.now()), "source": seed.get("source")}
+                    self.log(f"traffic: imported {f.name}: {roads} roads, {speeds} road-hours"); self.usage("traffic_import", roads=roads, speeds=speeds)
+                if f.parent == self.inbox: f.unlink()
+            except (OSError, ValueError) as e:
+                self.st["error"] = f"import {f.name}: {e}"[:200]
+                if f.parent == self.inbox: f.rename(f.with_suffix(".bad"))
+        return n
 
     def online(self):
         t, v = self._online
@@ -723,7 +779,7 @@ class Engine:
                 "roads": c, "learned": self.profile.counts(), "route": bool(self.route),
                 "tomtom": {"month": int(self.profile.meta("tt_month_n") or 0) if self.profile.meta("tt_month") == time.strftime("%Y-%m") else 0,
                            "limit": self.month_cap, "at": self.st.get("tomtom_at")},
-                "drivetexas_at": self.st.get("drivetexas_at"), "learned_at": self.st.get("learned_at"),
+                "drivetexas_at": self.st.get("drivetexas_at"), "learned_at": self.st.get("learned_at"), "imported": self.st.get("imported"),
                 "error": self._scrub(self.st.get("error") or ""), "at": int(now)}
     def _status(self, on):
         if not self.status_file: return

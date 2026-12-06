@@ -396,7 +396,8 @@ def _with_actor(fn):
     with _valhalla: return fn(a)
 TRAFFIC = hu_traffic.Engine(DATA_DIR / "traffic", ROUTING_TAR, _with_actor, lambda: bool(settings().get("traffic", True)),
                             TRAFFIC_KEY, log=lambda m: log.info(m), usage=lambda e, **f: usage(e, **f),
-                            status_file=Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "headunit-traffic.json", conf=CONF)
+                            status_file=Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "headunit-traffic.json", conf=CONF,
+                            media_root=MEDIA_ROOT, manifest=MAPS_DIR / "manifest.json")
 _traffic_check = {}
 def traffic_on():
     return bool(settings().get("traffic", True)) and TRAFFIC.tar is not None and TRAFFIC.actor_extract() is not None
