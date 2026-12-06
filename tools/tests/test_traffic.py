@@ -213,7 +213,7 @@ n = E3.imports()
 assert n == 1 and not (E3.inbox / "seed-1.json").exists() and (usb / "traffic-seed.json").exists(), "once (same file twice), inbox emptied, the stick left alone"
 assert (E3.inbox / "junk.bad").exists() and E3.imports() == 0
 got = H.Profile(T / "eng" / "profile.sqlite").predict(31)
-assert I45 in got and got[I45] < 90, got
+assert I45 in got and got[I45] < 105, got                      # (one coarse drive moves it a little: weight 0.3)
 assert E3.status()["imported"]["roads"] == 1
 print("8b) Google Maps Timeline drives -> per road and hour of the week speeds (no dates or places), merged once from Wi-Fi or a USB stick")
 

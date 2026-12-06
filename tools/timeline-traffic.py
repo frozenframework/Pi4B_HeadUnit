@@ -18,7 +18,7 @@ right side of a divided highway); between two points at least LEG_MIN minutes ap
 drive took than the roads' usual speeds allow (ratio) says how slow traffic was. Every road of that stretch gets its usual speed divided by that ratio, in the hour of the
 week it was driven (Central time unless --tz). A stretch is skipped when it can't be what was driven
 (faster than the router allows by a lot, a stop in it - much slower than possible - or a whole drive
-whose roads add up far from the distance Timeline measured). Minute times are coarse, so each counts
+whose matched roads add up far from its points' own path). Minute times are coarse, so each counts
 for WEIGHT of a GPS-learned sample.
 """
 import argparse, json, math, re, sys, time
@@ -68,6 +68,26 @@ def read_timeline(path):
     pts.sort(key=lambda x: x[0])
     return drives, pts
 
+def drive_points(dv, pts, times):
+    """The drive's own points (Timeline's path, about one a minute, between its start and end time). Its
+    start / end places only when they're near the path: Timeline sometimes puts them tens of km off (and its
+    distance with them), the path is what was driven. Spikes (a point off to the side and back) are dropped."""
+    import bisect
+    i, j = bisect.bisect_left(times, dv["t0"] - timedelta(seconds=30)), bisect.bisect_right(times, dv["t1"] + timedelta(seconds=30))
+    seq = [pts[k] for k in range(i, j)]
+    if seq and dist_m(dv["a"], seq[0][1]) < 3000: seq.insert(0, (dv["t0"], dv["a"]))
+    if seq and dist_m(dv["b"], seq[-1][1]) < 3000: seq.append((dv["t1"], dv["b"]))
+    if not seq: seq = [(dv["t0"], dv["a"]), (dv["t1"], dv["b"])]
+    seq = [q for k, q in enumerate(seq) if k == 0 or (q[1] != seq[k - 1][1] and q[0] > seq[k - 1][0])]
+    changed = True
+    while changed and len(seq) > 2:
+        changed = False
+        for k in range(1, len(seq) - 1):
+            a, b, c = seq[k - 1][1], seq[k][1], seq[k + 1][1]
+            if dist_m(a, b) + dist_m(b, c) > 2 * dist_m(a, c) + 1000:
+                del seq[k]; changed = True; break
+    return seq
+
 def match_drive(actor, seq):
     """A drive's points (minutes apart) matched to roads as one path (map matching works out the roads
     between them and which side of a divided highway): (edges, matched points, shape [(lat, lon)]) or None."""
@@ -75,6 +95,7 @@ def match_drive(actor, seq):
     req = {"shape": shape, "costing": "auto", "shape_match": "map_snap",
            "trace_options": {"search_radius": 75, "gps_accuracy": 35, "interpolation_distance": 10},
            "filters": {"attributes": ["edge.id", "edge.way_id", "edge.begin_heading", "edge.speed", "edge.length", "edge.begin_shape_index",
+                                      "edge.source_percent_along", "edge.target_percent_along",
                                       "matched.edge_index", "matched.type", "matched.distance_along_edge", "shape"], "action": "include"}}
     try:
         r = json.loads(actor.trace_attributes(json.dumps(req)))
@@ -104,7 +125,8 @@ def stretches(seq, got, tz, agg, roads, st):
         f0, f1 = (m0.get("distance_along_edge") or 0), (m1.get("distance_along_edge") or 0)
         free = 0.0
         for ei in range(i0, i1 + 1):
-            e = edges[ei]; L = (e.get("length") or 0) * 1000
+            e = edges[ei]                                  # (the first / last edge's length is only the part driven)
+            L = (e.get("length") or 0) * 1000 / max(1e-6, (e.get("target_percent_along", 1) or 1) - (e.get("source_percent_along", 0) or 0))
             part = (f1 - f0) if i0 == i1 else (1 - f0) if ei == i0 else f1 if ei == i1 else 1.0
             if e.get("speed"): free += max(0.0, part) * L / (e["speed"] / 3.6)
         if free < 60: k0 = k; continue
@@ -149,9 +171,9 @@ def main():
     for n, dv in enumerate(drives):
         if dv["m"] and dv["m"] < 1500 or (dv["t1"] - dv["t0"]).total_seconds() < 180:
             st["skipped_short"] += 1; continue
-        i, j = bisect.bisect_right(times, dv["t0"]), bisect.bisect_left(times, dv["t1"])
-        seq = [(dv["t0"], dv["a"])] + [pts[k] for k in range(i, j)] + [(dv["t1"], dv["b"])]
-        seq = [p for k, p in enumerate(seq) if k == 0 or p[1] != seq[k - 1][1]]
+        seq = drive_points(dv, pts, times)
+        if len(seq) < 2: st["skipped_short"] += 1; continue
+        path_m = sum(dist_m(seq[k][1], seq[k + 1][1]) for k in range(len(seq) - 1))
         parts, cur = [], [seq[0]]                            # split where the points are far apart (a gap in Timeline)
         for q in seq[1:]:
             if dist_m(cur[-1][1], q[1]) > GAP_M * 0.8 or (q[0] - cur[-1][0]).total_seconds() > 1800:
@@ -162,7 +184,7 @@ def main():
         matched = [(part, g) for part, g in matched if g]
         if not matched: st["no_route"] += 1; continue
         total_m = sum((e.get("length") or 0) for _, g in matched for e in g[0]) * 1000
-        if dv["m"] and total_m and not 0.7 <= total_m / dv["m"] <= 1.4:          # the roads matched aren't the drive
+        if not path_m or not 0.8 <= total_m / path_m <= 1.6:               # the roads matched aren't the drive
             st["skipped_distance"] += 1; continue
         legs = sum(stretches(part, g, tz, agg, roads, st) for part, g in matched)
         if legs: st["used"] += 1; st["legs"] += legs
