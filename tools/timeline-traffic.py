@@ -13,9 +13,9 @@ no trips, no visits, no dates. Then send it to the head unit:
     or copy traffic-seed.json to the top of a USB stick and plug it into the head unit
 
 How: Timeline keeps, for each drive ("in passenger vehicle"), its start and end, and every few minutes a
-point with the minute it was there. Between two points at least LEG_MIN minutes apart, the router's
-fastest way and its time are worked out; how much longer the drive really took (ratio) says how slow
-traffic was. Every road of that stretch gets its usual speed divided by that ratio, in the hour of the
+point with the minute it was there. The points are map matched as one path (the roads between them, the
+right side of a divided highway); between two points at least LEG_MIN minutes apart, how much longer the
+drive took than the roads' usual speeds allow (ratio) says how slow traffic was. Every road of that stretch gets its usual speed divided by that ratio, in the hour of the
 week it was driven (Central time unless --tz). A stretch is skipped when it can't be what was driven
 (faster than the router allows by a lot, a stop in it - much slower than possible - or a whole drive
 whose roads add up far from the distance Timeline measured). Minute times are coarse, so each counts
@@ -67,6 +67,26 @@ def read_timeline(path):
     pts.sort(key=lambda x: x[0])
     return drives, pts
 
+def match_drive(actor, seq):
+    """A drive's points (minutes apart) matched to roads as one path (map matching works out the roads
+    between them and which side of a divided highway): (edges, matched points, shape [(lat, lon)]) or None."""
+    shape = [{"lat": p[1][0], "lon": p[1][1], "time": int(p[0].timestamp())} for p in seq]
+    req = {"shape": shape, "costing": "auto", "shape_match": "map_snap",
+           "trace_options": {"search_radius": 75, "gps_accuracy": 35, "interpolation_distance": 10},
+           "filters": {"attributes": ["edge.id", "edge.way_id", "edge.begin_heading", "edge.speed", "edge.length", "edge.begin_shape_index",
+                                      "matched.edge_index", "matched.type", "matched.distance_along_edge", "shape"], "action": "include"}}
+    try:
+        r = json.loads(actor.trace_attributes(json.dumps(req)))
+    except Exception:
+        return None
+    mp = r.get("matched_points") or []
+    if len(mp) != len(seq) or sum(1 for m in mp if m.get("type") == "matched") < 0.7 * len(mp): return None
+    sh = r.get("shape")
+    if isinstance(sh, str):
+        from valhalla.utils import decode_polyline
+        sh = [(q[1], q[0]) for q in decode_polyline(sh)]
+    return r.get("edges") or [], mp, sh or []
+
 def bucket(t, tz):
     lt = t.astimezone(tz)
     return lt.weekday() * 24 + lt.hour
@@ -79,7 +99,10 @@ def main():
     from zoneinfo import ZoneInfo
     from valhalla import Actor, get_config
     tz = ZoneInfo(args.tz)
-    actor = Actor(get_config(tile_extract=args.tiles, tile_dir="", verbose=False))
+    cfg = get_config(tile_extract=args.tiles, tile_dir="", verbose=False)
+    cfg["meili"]["default"]["breakage_distance"] = 40000                # (Timeline's points are minutes - km - apart)
+    cfg["meili"]["default"]["max_route_distance_factor"] = 3
+    actor = Actor(cfg)
     drives, pts = read_timeline(args.timeline)
     import bisect
     times = [p[0] for p in pts]
@@ -91,46 +114,43 @@ def main():
             st["skipped_short"] += 1; continue
         i, j = bisect.bisect_right(times, dv["t0"]), bisect.bisect_left(times, dv["t1"])
         seq = [(dv["t0"], dv["a"])] + [pts[k] for k in range(i, j)] + [(dv["t1"], dv["b"])]
-        legs, cur = [], seq[0]
-        for p in seq[1:]:                                    # stretches at least LEG_MIN minutes long
-            if (p[0] - cur[0]).total_seconds() >= LEG_MIN * 60 or p is seq[-1]:
-                if dist_m(cur[1], p[1]) >= 500 and (p[0] - cur[0]).total_seconds() >= 120: legs.append((cur, p))
-                cur = p
-        out, total_m = [], 0.0
-        for a, b in legs:
-            req = {"locations": [{"lat": a[1][0], "lon": a[1][1]}, {"lat": b[1][0], "lon": b[1][1]}], "costing": "auto"}
-            try:
-                trip = json.loads(actor.route(json.dumps(req)))["trip"]
-            except Exception:
-                st["no_route"] += 1; continue
-            secs = (b[0] - a[0]).total_seconds(); free = trip["summary"]["time"]; total_m += trip["summary"]["length"] * 1000
-            ratio = secs / max(free, 1)
-            if not RATIO[0] <= ratio <= RATIO[1]:
-                st["legs_skipped"] += 1; continue
-            ta = json.loads(actor.trace_attributes(json.dumps({"encoded_polyline": trip["legs"][0]["shape"], "shape_format": "polyline6",
-                    "costing": "auto", "shape_match": "map_snap", "trace_options": {"search_radius": 10, "gps_accuracy": 5},
-                    "filters": {"attributes": ["edge.id", "edge.way_id", "edge.begin_heading", "edge.speed", "edge.begin_shape_index",
-                                               "shape"], "action": "include"}})))
-            shape = ta.get("shape")
-            if isinstance(shape, str):
-                from valhalla.utils import decode_polyline
-                shape = [(p[1], p[0]) for p in decode_polyline(shape)]
-            h = bucket(a[0] + (b[0] - a[0]) / 2, tz)
-            out.append((h, ratio, ta.get("edges") or [], shape or []))
-        if not out: continue
-        if dv["m"] and total_m and not 0.65 <= total_m / dv["m"] <= 1.5:        # the roads worked out aren't the drive
+        seq = [p for k, p in enumerate(seq) if k == 0 or p[1] != seq[k - 1][1]]
+        got = match_drive(actor, seq)
+        if got is None: st["no_route"] += 1; continue
+        edges, mp, shape = got
+        total_m = sum((e.get("length") or 0) for e in edges) * 1000
+        if dv["m"] and total_m and not 0.7 <= total_m / dv["m"] <= 1.4:          # the roads matched aren't the drive
             st["skipped_distance"] += 1; continue
-        st["used"] += 1; st["legs"] += len(out)
-        for h, ratio, edges, shape in out:
-            for e in edges:
+        legs = 0
+        k0 = 0                                               # stretches between matched points >= LEG_MIN apart
+        for k in range(1, len(seq)):
+            if (seq[k][0] - seq[k0][0]).total_seconds() < LEG_MIN * 60 and k != len(seq) - 1: continue
+            m0, m1 = mp[k0], mp[k]
+            if m0.get("edge_index") is None or m1.get("edge_index") is None: k0 = k; continue
+            i0, i1 = m0["edge_index"], m1["edge_index"]
+            secs = (seq[k][0] - seq[k0][0]).total_seconds()
+            if i1 < i0 or secs < 120: k0 = k; continue
+            f0, f1 = (m0.get("distance_along_edge") or 0), (m1.get("distance_along_edge") or 0)
+            free = 0.0
+            for ei in range(i0, i1 + 1):
+                e = edges[ei]; L = (e.get("length") or 0) * 1000
+                part = (f1 - f0) if i0 == i1 else (1 - f0) if ei == i0 else f1 if ei == i1 else 1.0
+                if e.get("speed"): free += max(0.0, part) * L / (e["speed"] / 3.6)
+            if free < 60: k0 = k; continue
+            ratio = secs / free
+            if not RATIO[0] <= ratio <= RATIO[1]:
+                st["legs_skipped"] += 1; k0 = k; continue
+            h = bucket(seq[k0][0] + (seq[k][0] - seq[k0][0]) / 2, tz); legs += 1
+            for ei in range(i0, i1 + 1):
+                e = edges[ei]
                 if e.get("id") is None or not e.get("speed"): continue
-                kph = e["speed"] / ratio
-                s = agg.setdefault((e["id"], h), [0.0, 0.0]); s[0] += kph * WEIGHT; s[1] += WEIGHT
+                acc = agg.setdefault((e["id"], h), [0.0, 0.0]); acc[0] += e["speed"] / ratio * WEIGHT; acc[1] += WEIGHT
                 if e["id"] not in roads:
-                    bi = e.get("begin_shape_index"); p = shape[bi] if shape and bi is not None and bi < len(shape) else None
-                    p = (p.get("lat"), p.get("lon")) if isinstance(p, dict) else p
+                    bi = e.get("begin_shape_index"); q = shape[bi] if shape and bi is not None and bi < len(shape) else None
                     roads[e["id"]] = [e["id"], e.get("way_id"), e.get("begin_heading"),
-                                      round(p[1], 5) if p else None, round(p[0], 5) if p else None, e["speed"]]
+                                      round(q[1], 5) if q else None, round(q[0], 5) if q else None, e["speed"]]
+            k0 = k
+        if legs: st["used"] += 1; st["legs"] += legs
         if n % 50 == 0:
             print(f"  {n + 1}/{len(drives)} drives, {len(roads)} roads, {time.time() - t_start:.0f} s", flush=True)
     built = None
