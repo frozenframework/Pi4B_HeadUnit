@@ -367,6 +367,33 @@ function firstFixRoute(p) {
   state.rerouting = true;
   routeTo(state.dest, 'first_fix').finally(() => { state.rerouting = false; });
 }
+// Traffic on the way (bin/hu_traffic.py): every TRAFFIC_EVERY, the route worked out again from here with what's
+// known now (live speeds when online, else this hour's prediction). Clearly faster another way (TRAFFIC_SAVE s
+// and TRAFFIC_SHARE of the time left): switch to it and say so. The same way: only the arrival time is updated.
+const TRAFFIC_EVERY = 300000, TRAFFIC_SAVE = 120, TRAFFIC_SHARE = 0.08;
+async function trafficCheck(remaining) {
+  if (!state.route || state.rerouting || state.gpsSuspect || !state.settings?.traffic || SIM || PREVIEW || !state.pos || !state.dest) return;
+  if (Date.now() - (state.trafficAt || 0) < TRAFFIC_EVERY || remaining < 3000 || state.speed < 2) return;
+  state.trafficAt = Date.now(); state.rerouting = true;
+  try {
+    const keep = state.routeChoice;
+    const r = await api('/api/route', { json: { from: state.pos, to: state.dest.lnglat, heading: state.heading, heading_tolerance: 45, quick: true, drive: false,
+      style: keep ? keep.style : state.settings?.routeStyle === 'manual' ? 'manual' : 'fastest', avoid: keep ? keep.avoid : camsOn() ? state.settings.avoidCameras : 'off' } }).catch(() => null);
+    if (!r || r.error || !state.route || !r.traffic || r.traffic === 'none') return;
+    const now = state.etaBase * (state.etaAdj || 1), next = r.summary.time;
+    const sameWay = Math.abs(r.summary.length * (state.units === 'imperial' ? 1609.344 : 1000) - remaining) < Math.max(300, remaining * 0.03);
+    if (!sameWay && now - next >= TRAFFIC_SAVE && (now - next) / now >= TRAFFIC_SHARE) {
+      const min = Math.round((now - next) / 60);
+      logEvent('traffic_faster', { saves_s: Math.round(now - next), traffic: r.traffic });
+      api('/api/traffic', { json: { op: 'use_check' } }).catch(() => {});
+      beginRoute(r, state.dest, 'traffic', performance.now());
+      toast(t('nav.traffic_faster', { min }), 6000); say(t('nav.traffic_faster', { min }), 'traffic_faster', { min });
+    } else if (sameWay && state.etaBase > 0) {
+      state.etaAdj = next / state.etaBase;
+      logEvent('traffic_eta', { was_s: Math.round(now), now_s: Math.round(next), traffic: r.traffic });
+    }
+  } finally { state.rerouting = false; }
+}
 // No position for more than 20 s: say what the GPS is doing (satellites seen, how long), so a long first fix
 // after the car sat for hours isn't taken for a frozen head unit - and restarting doesn't help it.
 function gpsChip(f) {
@@ -532,6 +559,7 @@ function beginRoute(r, dest, reason, t0) {
   state.route = { ...r, cum: cumulative(r.shape) };
   state.dest = dest; state.progress = 0; state.offCount = 0; state.wrongWay = 0; endSuspect('new_route'); state.spoken.clear(); state.prepIdx = null;
   state.routeGuess = !gpsStart.logged && !SIM && !PREVIEW;     // (planned from the last parked spot: no position yet - firstFixRoute)
+  state.etaAdj = null; state.trafficAt = Date.now();
   refreshRoute(); resetMarkers();
   document.body.classList.add('navigating'); $('guide').classList.remove('hidden'); $('destSheet').classList.add('hidden');
   logEvent('route_ok', { reason, ms: Math.round(performance.now() - t0), miles: +(r.summary.length).toFixed(1) });
@@ -912,7 +940,9 @@ function guide() {
   $('manDist').textContent = fmtDist(toNext, state.units);
   $('manText').textContent = phrase(next);
   $('thenRow').textContent = then && toNext < 600 ? t('nav.then', { text: phrase(then) }) : (next.streets[0] ? t('nav.on_street', { street: next.streets[0] }) : '');
-  const secs = rt.summary.time * (remaining / (total || 1));
+  const base = rt.summary.time * (remaining / (total || 1)); state.etaBase = base;
+  const secs = base * (state.etaAdj || 1);          // (traffic on the way since the route was made: trafficCheck)
+  trafficCheck(remaining);
   $('etaTime').textContent = new Date(Date.now() + secs * 1000).toLocaleTimeString(langTag(), { hour: 'numeric', minute: '2-digit' });
   $('etaLeft').textContent = fmtTime(secs);
   $('etaDist').textContent = fmtDist(remaining, state.units);

@@ -91,7 +91,7 @@ DEFAULT_SETTINGS = {"theme": C("DEFAULT_THEME", "neon-overdrive"), "units": "imp
                     "display": {"level": 100, "auto": True, "day": 100, "night": 45, "method": "auto"}, "radio": {"band": "FM", "FM": 101100, "AM": 740,
                     "presets": {"FM": [], "AM": []}},
                     "btSpeaker": None, "btSpeakers": [], "btSpeakerAuto": True, "btDriver": "car", "btCarToo": False,
-                    "btLowDelay": True, "mic": "auto"}
+                    "btLowDelay": True, "mic": "auto", "traffic": True}
 
 def read_json(p, default):
     try:
@@ -252,6 +252,7 @@ class GPS:
         # counted in blips, in the minute-by-minute GPS line.
         self.since_m = time.monotonic(); self.lost = None; self.blips = 0
         self.subscribers = set()
+        self.on_fix = None            # (each fix also to the traffic learner: bin/hu_traffic.py)
     LOST_S = 3
     def info(self):
         """The fix plus receivers / satellites, for the map (SSE) and Settings > Developer."""
@@ -283,6 +284,9 @@ class GPS:
                     usage("gps_fix", after_s=round(now - self.since_m), used=self.used, seen=self.seen, snr=self.snr, eph=self.fix.get("eph") and round(self.fix["eph"]))
                     self.since_m = now; self.lost = None
             if not has and self.lost and not self.lost["logged"] and now - self.lost["at"] >= self.LOST_S: self._lost_log()
+            if has and self.on_fix and self.fix.get("lat") is not None:
+                try: self.on_fix(self.fix)
+                except Exception: pass
             if msg.get("device") and msg["device"] not in self.devices: self.devices[msg["device"]] = msg.get("driver", "")
             return True
         if cls == "DEVICES":
@@ -372,15 +376,62 @@ def get_actor():
     global _actor, _actor_mtime
     if not ROUTING_TAR.exists():
         return None
-    mt = ROUTING_TAR.stat().st_mtime
+    mt = (ROUTING_TAR.stat().st_mtime, TRAFFIC.actor_extract())        # (traffic.tar: once it's made - bin/hu_traffic.py)
     with _actor_lock:
         if _actor is None or mt != _actor_mtime:
             from valhalla import Actor, get_config
             cfg = get_config(tile_extract=str(ROUTING_TAR), tile_dir="", verbose=False)
             cfg["service_limits"]["max_exclude_locations"] = 5000          # routes around plate cameras (bin/hu_cameras.py)
+            if mt[1]: cfg["mjolnir"]["traffic_extract"] = mt[1]
             _actor = Actor(cfg); _actor_mtime = mt
             log.info("valhalla loaded %s", ROUTING_TAR)
     return _actor
+
+# ---------------------------------------------------------------- traffic (bin/hu_traffic.py)
+import hu_traffic
+TRAFFIC_KEY = USER_DIR / "traffic-key"           # the TomTom key: its own file (never in settings.json, the API or diagnostics)
+def _with_actor(fn):
+    a = get_actor()
+    if a is None: raise RuntimeError("no routing data")
+    with _valhalla: return fn(a)
+TRAFFIC = hu_traffic.Engine(DATA_DIR / "traffic", ROUTING_TAR, _with_actor, lambda: bool(settings().get("traffic", True)),
+                            TRAFFIC_KEY, log=lambda m: log.info(m), usage=lambda e, **f: usage(e, **f),
+                            status_file=Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "headunit-traffic.json", conf=CONF)
+_traffic_check = {}
+def traffic_on():
+    return bool(settings().get("traffic", True)) and TRAFFIC.tar is not None and TRAFFIC.actor_extract() is not None
+def traffic_label():
+    c = TRAFFIC.counts or {}
+    return "live" if c.get("live") else "predicted" if c.get("predicted") or c.get("closure") or c.get("incident") else "none"
+
+async def traffic_watch():
+    """Every 30 s (after the map is up): bin/hu_traffic.py's cycle - learn, ask online, write traffic.tar."""
+    await map_up(float(C("TRAFFIC_START_WAIT", "60")))
+    loop = asyncio.get_running_loop()
+    gps.on_fix = lambda f: TRAFFIC.fix(f.get("lon"), f.get("lat"), f.get("speed"))
+    while True:
+        try: await loop.run_in_executor(None, TRAFFIC.cycle)
+        except Exception as e: log.warning("traffic: %s", e)
+        await asyncio.sleep(TRAFFIC.CYCLE)
+
+async def traffic_api(request):
+    """GET: what traffic the routes use now (counts). POST {op: key, key} / {op: forget_key} / {op: forget}."""
+    loop = asyncio.get_running_loop()
+    if request.method == "POST":
+        b = await request.json(); op = b.get("op")
+        if op == "key":
+            k = str(b.get("key") or "").strip()
+            if not (k.isalnum() and 16 <= len(k) <= 64): return web.json_response({"ok": False, "error": "bad_key"})
+            hu_safe.write_atomic(TRAFFIC_KEY, k, mode=0o600); usage("setting", k="traffic_key", v="set")
+        elif op == "forget_key":
+            TRAFFIC_KEY.unlink(missing_ok=True); usage("setting", k="traffic_key", v="removed")
+        elif op == "use_check":                     # the map switched to the route its traffic check found
+            if _traffic_check.get("last"): TRAFFIC.set_route(*_traffic_check["last"])
+        elif op == "forget":
+            await loop.run_in_executor(None, TRAFFIC.forget); usage("traffic_forget")
+        else:
+            return web.json_response({"ok": False, "error": "op"})
+    return web.json_response({"ok": True, **await loop.run_in_executor(None, TRAFFIC.status)})
 
 def decode_polyline6(s):
     coords, idx, lat, lon = [], 0, 0, 0
@@ -403,7 +454,9 @@ def route_request(body):
                           {"lon": body["to"][0], "lat": body["to"][1]}],
             "costing": body.get("costing", "auto"), "units": units,
             "language": LANGS.get(settings().get("language"), {}).get("valhalla") or "en-US",
-            "directions_options": {"units": units}}
+            "directions_options": {"units": units},
+            # traffic (bin/hu_traffic.py): "now" makes Valhalla use the speeds in traffic.tar - live, else predicted
+            **({"date_time": {"type": 0}} if traffic_on() else {})}
 
 def route_payload(trip, shape, units, style, info, cams):
     """What the map needs to drive a route: the line, the turns, time and distance."""
@@ -441,7 +494,11 @@ def do_route(body):
         trip, shape, info, cams = hu_cameras.avoid(route_fn, req, CAMERAS, avoid)
     else:
         trip, shape, info = route_fn(req)
-    return route_payload(trip, shape, units, style, info, cams)
+    out = route_payload(trip, shape, units, style, info, cams)
+    out["traffic"] = traffic_label() if "date_time" in req else None
+    if body.get("drive", True): TRAFFIC.set_route(shape, trip["summary"]["time"])     # (live speeds asked for along it)
+    else: _traffic_check["last"] = (shape, trip["summary"]["time"])           # (the map's traffic check: used if it switches)
+    return out
 
 def do_route_options(body):
     """Every route choice for the map to show side by side before Go: the fastest, Valhalla's other
@@ -658,7 +715,7 @@ async def route(request):
         out = {"error": "route_failed", "message": str(e)[:300]}
     usage("route", ms=int((time.time() - t0) * 1000), ok="error" not in out, style=out.get("style"),
           stops=(out.get("styleInfo") or {}).get("stops"), cams=(out.get("cameras") or {}).get("passed"),
-          avoided=(out.get("cameras") or {}).get("avoided"))
+          avoided=(out.get("cameras") or {}).get("avoided"), traffic=out.get("traffic"))
     return web.json_response(out)
 
 def do_match(body):
@@ -1680,6 +1737,7 @@ async def log_api(request):
     events = body if isinstance(body, list) else [body]
     for e in events[:50]:
         if isinstance(e, dict) and "event" in e:
+            if e.get("event") == "route_end": TRAFFIC.end_route()
             usage(str(e.pop("event"))[:40], **{k: e[k] for k in list(e)[:12]})
     return web.json_response({"ok": True})
 
@@ -2052,6 +2110,7 @@ async def on_start(app):
     app["media"] = asyncio.create_task(media_watch(app))
     app["export"] = asyncio.create_task(export_watch(app))
     app["daynight"] = asyncio.create_task(day_night_watch())
+    app["traffic"] = asyncio.create_task(traffic_watch())
     app["voices"] = asyncio.create_task(voice_watch())
     app["parked"] = asyncio.create_task(parked_watch())
     app["contacts"] = asyncio.create_task(contacts_watch())
@@ -2147,6 +2206,8 @@ def make_app():
     app.router.add_get("/api/status", status)
     app.router.add_get("/api/phone", phone_api)
     app.router.add_get("/api/sun", sun_api)
+    app.router.add_get("/api/traffic", traffic_api)
+    app.router.add_post("/api/traffic", traffic_api)
     app.router.add_route("*", "/api/voices", voices_api)
     app.router.add_route("*", "/api/voices/{what}", voices_api)
     app.router.add_post("/api/hudiy/action", hudiy_action_api)

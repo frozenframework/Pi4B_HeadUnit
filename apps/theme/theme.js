@@ -44,6 +44,7 @@ function page(id) {
   requestAnimationFrame(() => mainCue?.());
   document.querySelectorAll('[data-page]').forEach(b => b.classList.toggle('on', b.dataset.page === id));
   ({ maps, about, display, updates, region, dev, sound })[id]?.();
+  if (id === 'drive') trafficInfo();
   if (id === 'dev') { contactsInfo(); gpsInfo(); touchInfo(); wifiInfo(); }
 }
 // Day and night skins: with the switch on, the cards pick the skin for the selected slot (day or night);
@@ -87,12 +88,13 @@ function wireSkins() {
 }
 const onOff = (v) => v ? t('common.on') : t('common.off');
 function switches() {
-  for (const k of ['startOnMap', 'voice', 'nightAuto', 'syncHudiyColors', 'routeChoices', 'btSpeakerAuto', 'btCarToo', 'btLowDelay']) {
+  for (const k of ['startOnMap', 'voice', 'nightAuto', 'syncHudiyColors', 'routeChoices', 'btSpeakerAuto', 'btCarToo', 'btLowDelay', 'traffic']) {
     const b = $(k); b.textContent = onOff(S[k]); b.classList.toggle('on', !!S[k]);
     b.onclick = async () => {
       S = await saveSettings({ [k]: !S[k] }); logEvent('setting', { k, v: S[k] }); switches();
       if (k === 'startOnMap') toast(t(S[k] ? 'set.start_map_on' : 'set.start_map_off'), 4000);
       if (k === 'btLowDelay') toast(t('set.bt_low_delay_restart'), 5000);
+      if (k === 'traffic') trafficInfo();
     };
   }
   // choices (not on / off): a drop-down menu with all of them
@@ -563,6 +565,38 @@ function wifiKeyboard(o, done) {
   panel.classList.remove('hidden'); paint(); paintField();
 }
 
+// ---- Driving > Traffic (bin/hu_traffic.py): what the routes use now, the TomTom key, forget what was learned
+async function trafficInfo() {
+  const r = await api('/api/traffic').catch(() => null); if (!r) return;
+  const parts = [];
+  if (!r.on) parts.push(t('set.traffic_off'));
+  else if (r.building) parts.push(t('set.traffic_building', { pct: r.building.of ? Math.round(100 * r.building.done / r.building.of) : 0 }));
+  else if (!r.ready) parts.push(t('set.traffic_waiting'));
+  else {
+    const n = r.roads || {};
+    parts.push(r.source === 'live' ? t('set.traffic_live', { n: n.live }) : r.source === 'predicted' ? t('set.traffic_predicted', { n: n.predicted }) : t('set.traffic_none'));
+    if (n.closure) parts.push(t('set.traffic_closures', { n: n.closure }));
+    parts.push(t('set.traffic_learned', { n: r.learned?.roads || 0 }));
+    parts.push(r.key ? t('set.traffic_key_on', { n: r.tomtom?.month || 0, limit: r.tomtom?.limit || 0 }) : t('set.traffic_no_key'));
+  }
+  $('trafficInfo').textContent = parts.join(' · ');
+  $('trafficKey').textContent = t(r.key ? 'set.traffic_key_change' : 'set.traffic_key');
+}
+function wireTraffic() {
+  $('trafficKey').onclick = () => wifiKeyboard({ title: t('set.traffic_key_title'), hint: t('set.traffic_key_hint'), go: t('set.traffic_key_save'), plain: true, allowEmpty: true },
+    async (k) => {
+      const r = await api('/api/traffic', { json: k ? { op: 'key', key: k.trim() } : { op: 'forget_key' } }).catch(() => null);
+      toast(t(!r?.ok ? 'set.traffic_key_bad' : k ? 'set.traffic_key_saved' : 'set.traffic_key_removed'), 4000); trafficInfo();
+    });
+  // Forget: a second tap within 4 s confirms (no history gone from a stray touch)
+  let armed = null; const fb = $('trafficForget');
+  fb.onclick = async () => {
+    if (!armed) { fb.textContent = t('set.traffic_forget_confirm'); armed = setTimeout(() => { armed = null; fb.textContent = t('set.traffic_forget'); }, 4000); return; }
+    clearTimeout(armed); armed = null; fb.textContent = t('set.traffic_forget');
+    await api('/api/traffic', { json: { op: 'forget' } }).catch(() => null); toast(t('set.traffic_forgotten'), 4000); trafficInfo();
+  };
+}
+
 function wireDev() {
   $('wifiScan').onclick = async () => { $('wifiScan').disabled = true; $('wifiScan').textContent = t('set.wifi_scanning'); await wifiInfo(true);
     $('wifiScan').disabled = false; $('wifiScan').textContent = t('set.wifi_scan'); };
@@ -745,7 +779,7 @@ function askGoBack(v, cur) {
   $('updCheck').onclick = async () => { const r = await api('/api/update/check', { json: {} }); toast(r.message || ''); setTimeout(updates, 2000); };
   $('exitBtn').onclick = exitSettings;
   mainCue = scrollCue(document.querySelector('main')); scrollCue($('side'));
-  wireVoice(); wireSkins(); cards(); switches(); wireDisplay(); followTheme((s) => { S = s; cards(); }); wireRegion(); wireDev(); wireContacts(); wireDiag(); wireCams(); wireSound(); page(new URLSearchParams(location.search).get('page') || 'skins');
+  wireVoice(); wireSkins(); cards(); switches(); wireDisplay(); followTheme((s) => { S = s; cards(); }); wireRegion(); wireDev(); wireTraffic(); wireContacts(); wireDiag(); wireCams(); wireSound(); page(new URLSearchParams(location.search).get('page') || 'skins');
   setInterval(() => { if (!$('maps').classList.contains('hidden')) mapProgress(); }, 2000);
   setInterval(() => { if ((contactsBusy && !$('maps').classList.contains('hidden')) || !$('dev').classList.contains('hidden')) contactsInfo(); }, 1500);
   setInterval(() => { if (!$('dev').classList.contains('hidden')) gpsInfo(); }, 3000);
@@ -753,5 +787,5 @@ function askGoBack(v, cur) {
   setInterval(() => { if (!$('maps').classList.contains('hidden')) maps(); }, 15000);
   setInterval(() => { if (!$('display').classList.contains('hidden')) display(); }, 2000);
   setInterval(() => { if (!$('updates').classList.contains('hidden')) updates(); }, 3000);
-  setInterval(() => { if (!$('drive').classList.contains('hidden') && $('picker').classList.contains('hidden')) voiceRow(); }, 4000);
+  setInterval(() => { if (!$('drive').classList.contains('hidden') && $('picker').classList.contains('hidden')) { voiceRow(); trafficInfo(); } }, 4000);
 })();

@@ -258,6 +258,27 @@ CarPiHAT yet, or it isn't connected), at sunset and sunrise where the car last h
 
 Backlight methods go down to 5%; the overlay stops at 20% so the screen never goes unreadably black.
 
+### Traffic (all vehicles)
+Head Unit Settings → **Driving → Traffic** (on by default). Routes, route choices and arrival times use
+traffic, from the best source there is right now (`bin/hu_traffic.py`):
+
+| When | Speeds used |
+|---|---|
+| Internet during the drive (phone hotspot; home / work Wi-Fi at the start) | **Live**: TomTom's traffic flow along the route ahead, and TxDOT DriveTexas closures |
+| No internet | **Predicted** for this hour of the week, from every speed seen before: each TomTom answer and the car's own GPS speed on the roads it drives |
+| Always | DriveTexas closures downloaded earlier, until their end time |
+
+Live wins over the prediction for 15 minutes after it's fetched. Every 5 minutes on the way the route is
+worked out again: a way at least 2 minutes (and 8 %) faster is taken and announced; otherwise the arrival
+time follows the traffic. The speeds go into `traffic.tar` (Valhalla's live-traffic file, one speed per road
+direction, made sparse beside the routing data in `/var/lib/headunit/traffic`), so no map rebuild is needed.
+
+- **TomTom key** (free at developer.tomtom.com): Settings → Driving → Traffic → *TomTom key*. Kept in its own
+  file, never in the settings, the API or the diagnostics. Without one: closures and predictions only.
+  At most 15,000 TomTom questions a month and 600 a day (`TRAFFIC_TOMTOM_MONTH` / `TRAFFIC_TOMTOM_DAY` in
+  headunit.conf); one question covers a whole road segment.
+- **What's kept**: an average speed per road and hour of the week (no trips). *Forget history* clears it.
+
 ### Backup camera (Frontier)
 Factory Nissan camera → Axxess AXBUCS-NI326V (powers the camera with 6 V) → RCA → USB capture stick
 (UTV007/STK1160) → Hudiy's reverse-camera view. When reverse is selected, `hu-power` tells Hudiy to show

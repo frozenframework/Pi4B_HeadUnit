@@ -2,7 +2,8 @@
 # Stage 80: navigation data folders, bridge service, map updater, and the limited sudo rights it needs.
 source "$(dirname "$(readlink -f "$0")")/../lib/common.sh"
 U=$(hu_user)
-install -d -o "$U" -g "$U" /var/lib/headunit /var/lib/headunit/maps /var/lib/headunit/routing /var/lib/headunit/search
+install -d -o "$U" -g "$U" /var/lib/headunit /var/lib/headunit/maps /var/lib/headunit/routing /var/lib/headunit/search \
+  /var/lib/headunit/traffic        # (traffic.tar + what traffic was seen: bin/hu_traffic.py)
 install -m 644 /opt/headunit/systemd/headunit-update-maps.service /opt/headunit/systemd/headunit-maps-firstrun.service /etc/systemd/system/
 systemctl enable headunit-maps-firstrun.service >/dev/null 2>&1 || true   # runs only while a first download is pending
 systemctl daemon-reload 2>/dev/null || true   # (no-op when not booted, e.g. image builds)

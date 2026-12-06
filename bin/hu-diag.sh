@@ -93,6 +93,10 @@ PY
   cat /var/lib/headunit/routing/index-status.json 2>&1; echo
   python3 -c "import sys; sys.path.insert(0,'/opt/headunit/bin'); import hu_valhalla_tar as V; print('routing index.bin:', V.has_index('/var/lib/headunit/routing/valhalla_tiles.tar'))" 2>&1
   journalctl -u headunit-update-maps -u headunit-maps-firstrun -b --no-pager -n 40 2>&1 | grep -v 'fetching chunks' | tail -25
+  sec "traffic (bin/hu_traffic.py: counts only - no TomTom key, no places)"
+  cat "/run/user/$UID_/headunit-traffic.json" 2>/dev/null || echo "(no traffic status yet: the bridge writes it once the map is up)"; echo
+  du -h /var/lib/headunit/traffic/traffic.tar /var/lib/headunit/traffic/profile.sqlite 2>&1 | sed 's/^/on the card: /'
+  [ -s "$H/.config/headunit/traffic-key" ] && echo "TomTom key: set" || echo "TomTom key: none"
   sec "software updates"; cat /var/lib/headunit/update/status.json /var/lib/headunit/update/state.json 2>&1; echo; ls /opt/headunit-releases 2>&1; readlink -f /opt/headunit
   sec "network"; nmcli -t -f DEVICE,TYPE,STATE,CONNECTION dev 2>&1; ip -br addr 2>&1
   curl -s -o /dev/null -w "github.com: %{http_code}\n" -m 8 -I https://github.com/ 2>&1
@@ -272,7 +276,7 @@ find "$H/.hudiy" "$H/.cache" -maxdepth 5 -name '*.log' -mmin -1440 2>/dev/null |
 done
 for f in /var/lib/headunit/update/status.json /var/lib/headunit/maps/update-status.json /var/lib/headunit/maps/manifest.json \
          /var/lib/headunit/routing/index-status.json "$H/.config/headunit/boot-times.json" "$H/.config/headunit/display-status.json" \
-         "/run/user/$UID_/headunit-boot.json"; do
+         "/run/user/$UID_/headunit-boot.json" "/run/user/$UID_/headunit-traffic.json"; do
   [ -f "$f" ] && redact < "$f" > "$W/data/$(basename "$f")"
 done
 # settings without the car's last position; usage logs (last 7 days) with positions rounded away
