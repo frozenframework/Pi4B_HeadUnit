@@ -25,6 +25,7 @@ import argparse, json, math, re, sys, time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
+GAP_M = 15000                   # points farther apart than this: matched separately
 LEG_MIN = 4.0                   # minutes between the points of one stretch (Timeline's times are whole minutes)
 RATIO = (0.6, 3.0)              # the drive vs the router's free-flow time: outside this, not believed
 WEIGHT = 0.3
@@ -87,6 +88,41 @@ def match_drive(actor, seq):
         sh = [(q[1], q[0]) for q in decode_polyline(sh)]
     return r.get("edges") or [], mp, sh or []
 
+def stretches(seq, got, tz, agg, roads, st):
+    """Between matched points at least LEG_MIN minutes apart: the slowdown against the roads' usual speeds,
+    added to each road of the stretch for its hour of the week. Returns how many stretches counted."""
+    edges, mp, shape = got
+    legs = 0
+    k0 = 0                                               # stretches between matched points >= LEG_MIN apart
+    for k in range(1, len(seq)):
+        if (seq[k][0] - seq[k0][0]).total_seconds() < LEG_MIN * 60 and k != len(seq) - 1: continue
+        m0, m1 = mp[k0], mp[k]
+        if m0.get("edge_index") is None or m1.get("edge_index") is None: k0 = k; continue
+        i0, i1 = m0["edge_index"], m1["edge_index"]
+        secs = (seq[k][0] - seq[k0][0]).total_seconds()
+        if i1 < i0 or secs < 120: k0 = k; continue
+        f0, f1 = (m0.get("distance_along_edge") or 0), (m1.get("distance_along_edge") or 0)
+        free = 0.0
+        for ei in range(i0, i1 + 1):
+            e = edges[ei]; L = (e.get("length") or 0) * 1000
+            part = (f1 - f0) if i0 == i1 else (1 - f0) if ei == i0 else f1 if ei == i1 else 1.0
+            if e.get("speed"): free += max(0.0, part) * L / (e["speed"] / 3.6)
+        if free < 60: k0 = k; continue
+        ratio = secs / free
+        if not RATIO[0] <= ratio <= RATIO[1]:
+            st["legs_skipped"] += 1; k0 = k; continue
+        h = bucket(seq[k0][0] + (seq[k][0] - seq[k0][0]) / 2, tz); legs += 1
+        for ei in range(i0, i1 + 1):
+            e = edges[ei]
+            if e.get("id") is None or not e.get("speed"): continue
+            acc = agg.setdefault((e["id"], h), [0.0, 0.0]); acc[0] += e["speed"] / ratio * WEIGHT; acc[1] += WEIGHT
+            if e["id"] not in roads:
+                bi = e.get("begin_shape_index"); q = shape[bi] if shape and bi is not None and bi < len(shape) else None
+                roads[e["id"]] = [e["id"], e.get("way_id"), e.get("begin_heading"),
+                                  round(q[1], 5) if q else None, round(q[0], 5) if q else None, e["speed"]]
+        k0 = k
+    return legs
+
 def bucket(t, tz):
     lt = t.astimezone(tz)
     return lt.weekday() * 24 + lt.hour
@@ -100,8 +136,9 @@ def main():
     from valhalla import Actor, get_config
     tz = ZoneInfo(args.tz)
     cfg = get_config(tile_extract=args.tiles, tile_dir="", verbose=False)
-    cfg["meili"]["default"]["breakage_distance"] = 40000                # (Timeline's points are minutes - km - apart)
+    cfg["meili"]["default"]["breakage_distance"] = GAP_M                # (Timeline's points are minutes - km - apart)
     cfg["meili"]["default"]["max_route_distance_factor"] = 3
+    cfg["mjolnir"]["max_cache_size"] = 400 * 1000 * 1000                  # (a 4 GB computer: road trips touch many tiles)
     actor = Actor(cfg)
     drives, pts = read_timeline(args.timeline)
     import bisect
@@ -115,41 +152,19 @@ def main():
         i, j = bisect.bisect_right(times, dv["t0"]), bisect.bisect_left(times, dv["t1"])
         seq = [(dv["t0"], dv["a"])] + [pts[k] for k in range(i, j)] + [(dv["t1"], dv["b"])]
         seq = [p for k, p in enumerate(seq) if k == 0 or p[1] != seq[k - 1][1]]
-        got = match_drive(actor, seq)
-        if got is None: st["no_route"] += 1; continue
-        edges, mp, shape = got
-        total_m = sum((e.get("length") or 0) for e in edges) * 1000
+        parts, cur = [], [seq[0]]                            # split where the points are far apart (a gap in Timeline)
+        for q in seq[1:]:
+            if dist_m(cur[-1][1], q[1]) > GAP_M * 0.8 or (q[0] - cur[-1][0]).total_seconds() > 1800:
+                parts.append(cur); cur = []
+            cur.append(q)
+        parts.append(cur)
+        matched = [(part, match_drive(actor, part)) for part in parts if len(part) >= 2]
+        matched = [(part, g) for part, g in matched if g]
+        if not matched: st["no_route"] += 1; continue
+        total_m = sum((e.get("length") or 0) for _, g in matched for e in g[0]) * 1000
         if dv["m"] and total_m and not 0.7 <= total_m / dv["m"] <= 1.4:          # the roads matched aren't the drive
             st["skipped_distance"] += 1; continue
-        legs = 0
-        k0 = 0                                               # stretches between matched points >= LEG_MIN apart
-        for k in range(1, len(seq)):
-            if (seq[k][0] - seq[k0][0]).total_seconds() < LEG_MIN * 60 and k != len(seq) - 1: continue
-            m0, m1 = mp[k0], mp[k]
-            if m0.get("edge_index") is None or m1.get("edge_index") is None: k0 = k; continue
-            i0, i1 = m0["edge_index"], m1["edge_index"]
-            secs = (seq[k][0] - seq[k0][0]).total_seconds()
-            if i1 < i0 or secs < 120: k0 = k; continue
-            f0, f1 = (m0.get("distance_along_edge") or 0), (m1.get("distance_along_edge") or 0)
-            free = 0.0
-            for ei in range(i0, i1 + 1):
-                e = edges[ei]; L = (e.get("length") or 0) * 1000
-                part = (f1 - f0) if i0 == i1 else (1 - f0) if ei == i0 else f1 if ei == i1 else 1.0
-                if e.get("speed"): free += max(0.0, part) * L / (e["speed"] / 3.6)
-            if free < 60: k0 = k; continue
-            ratio = secs / free
-            if not RATIO[0] <= ratio <= RATIO[1]:
-                st["legs_skipped"] += 1; k0 = k; continue
-            h = bucket(seq[k0][0] + (seq[k][0] - seq[k0][0]) / 2, tz); legs += 1
-            for ei in range(i0, i1 + 1):
-                e = edges[ei]
-                if e.get("id") is None or not e.get("speed"): continue
-                acc = agg.setdefault((e["id"], h), [0.0, 0.0]); acc[0] += e["speed"] / ratio * WEIGHT; acc[1] += WEIGHT
-                if e["id"] not in roads:
-                    bi = e.get("begin_shape_index"); q = shape[bi] if shape and bi is not None and bi < len(shape) else None
-                    roads[e["id"]] = [e["id"], e.get("way_id"), e.get("begin_heading"),
-                                      round(q[1], 5) if q else None, round(q[0], 5) if q else None, e["speed"]]
-            k0 = k
+        legs = sum(stretches(part, g, tz, agg, roads, st) for part, g in matched)
         if legs: st["used"] += 1; st["legs"] += legs
         if n % 50 == 0:
             print(f"  {n + 1}/{len(drives)} drives, {len(roads)} roads, {time.time() - t_start:.0f} s", flush=True)
