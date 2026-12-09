@@ -35,31 +35,76 @@ Street Heat (underground street racing), After Midnight (deep-blue night city).
 ## 1. Install: pick one way
 
 ### A. Ready-to-flash image (recommended)
-Download *Raspberry Pi OS (64-bit) with desktop* (`.img.xz`) into `out/cache/`, then:
+**Which file.** `tools/build-images.sh <version> [--hudiy ~/Downloads/hudiy_installer.tar.gz]` builds every
+vehicle's card from the signed release `v<version>` into `out/` (about a minute each; details under
+*Building the images* below):
+
+| Vehicle | Card | What it's set up for |
+|---|---|---|
+| 1997 Mazda Miata | `out/headunit-miata-<version>.img.xz` | tier 3: CarPiHAT, radio, whole-US maps, Waveshare 7.9" |
+| 1997 Ford F-250 | `out/headunit-f250-<version>.img.xz` | tier 3: CarPiHAT, radio, whole-US maps, Waveshare 7.9", diesel first at gas stations, 60 s key-off delay |
+| 2017 Nissan Frontier | `out/headunit-frontier-<version>.img.xz` | tier 3: 7" 1024x600 Orient Display, backup camera, steering-wheel controls, Texas + neighbours maps |
+
+Each comes in two kinds: the plain one (fine to share; you add the Hudiy installer) and
+`...-with-hudiy.img.xz`, which already holds your licensed Hudiy installer - **keep that one private**,
+never upload it. Each card carries its own step list in `bootfs/headunit/README-FIRST.txt` (the same
+steps as here, for that vehicle and kind of card).
+
+1. **Flash** with **Raspberry Pi Imager**: *Choose OS → Use custom*. When Imager offers **OS
+   customisation, choose No**. The image sets everything itself, and Raspberry Pi's setup wizard never appears:
+   - user **headunit**, desktop logged in automatically
+   - United States, American English (`en_US.UTF-8`), time zone America/Chicago, US keyboard
+   - network name `<vehicle>-headunit` (for example `miata-headunit.local`)
+2. **Before you eject**, open the **bootfs** drive → `headunit/headunit.conf` and set:
+   - `HU_PASSWORD` - **your own password** (otherwise it's `headunit`; first boot warns about that in its log)
+   - `WIFI_SSID` / `WIFI_PSK` - home Wi-Fi for the first boot
+   - `HOTSPOT_SSID` / `HOTSPOT_PSK` - your phone's hotspot (optional: updates and live traffic away from home)
+   - `HUDIY_ORDER="#…"` - your Hudiy order number. Hudiy's installer asks for it and checks it online (its
+     license check); first boot answers that for you. Without it Hudiy (CarPlay / Android Auto) isn't installed.
+   - plain card only: put `hudiy_installer.tar.gz` from your order email (not unpacked) in `headunit/hudiy/`
+   - bench monitor instead of the car's screen: `DISPLAY_TYPE=monitor`
+
+   Every password and the order number are erased from the card once they're used.
+3. **Boot the Pi on the bench**, within range of Wi-Fi. The first power-up sets up the user and region, then
+   reboots. The second boot installs Hudiy, then the add-ons, and reboots into Hudiy; the map picture downloads
+   in the background afterwards (CarPlay / Android Auto starts by itself). This takes **15–45 minutes**. The
+   log is `bootfs/headunit/firstboot.log`.
+4. **Routing and search** (`valhalla_tiles.tar` + `search.sqlite`: about 20 GB for the whole US, a few GB
+   for Texas + neighbours) are built on your computer and don't download by themselves - until they're on
+   the head unit there's no search and no routes. Either:
+   - over Wi-Fi: *Settings → Developer → SSH login over Wi-Fi: On*, then
+     `python3 tools/push-maps.py HEADUNIT_MAPS --host <vehicle>-headunit.local` (see section 2), or
+   - a USB stick formatted **exFAT** (FAT32 can't hold the 20 GB routing file) with the `HEADUNIT_MAPS`
+     folder at its top: plug it in and it's imported by itself (*Settings → Maps* shows it).
+5. **Optional, any time:**
+   - live traffic: *Settings → Driving → Traffic → TomTom key* (free at developer.tomtom.com); a head start
+     from your past drives: `traffic-seed.json` at the top of a USB stick (see *Traffic* in section 3)
+   - GPS (Adafruit Ultimate GPS): a **CR1220 coin cell** in its holder keeps its clock and satellite data
+     while parked, so it finds itself in seconds and sets the Pi's clock right at the start; mounted inside
+     the dash, an **external active antenna** (Adafruit 960 + the 851 SMA-to-u.FL adapter) on top of the
+     dash makes the position far steadier
+   - Frontier: teach it the steering-wheel buttons (*Steering-wheel controls* in section 3); the backup
+     camera needs nothing - it shows in reverse with the key on
+6. **Miata / F-250 before the CarPiHAT is fitted.** Their cards are set up for it (tier 3), and the head unit
+   works without it too, with the Pi on a switched (key-on) USB-C supply:
+   - it runs while the key is on and loses power at key-off - safe: settings are written whole or not at all,
+     everything reaches the SD card within ~3 s, and the file system repairs itself (`23-power-safe`)
+   - it restarts if cranking the engine drops the power
+   - the clock comes from the GPS (its coin cell) or internet time, since there's no clock chip yet
+   - the screen dims at sunset instead of with the headlights
+   Fitting the CarPiHAT later needs no setting changes: the card already expects it (Miata wiring:
+   `docs/Miata_CDX-F5710_Harness_to_CarPiHAT.pdf`).
+7. Password later: *Settings → Developer → Open terminal*, then `passwd`.
+
+**Building the images.** `tools/build-images.sh <version>` (above) is the normal way. By hand:
+download *Raspberry Pi OS (64-bit) with desktop* (`.img.xz`) into `out/cache/`, then
 ```bash
 python3 -m pip install pyfatfs
-python3 image/make-image.py --base out/cache/<raspios file>.img.xz --vehicle miata [--hudiy <installer>] [--set DISPLAY_TYPE=monitor]
+python3 image/make-image.py --base out/cache/<raspios file>.img.xz --vehicle miata --tier 3 --release <version> [--hudiy <installer>] [--splash private/boot-splash.png]
 ```
 (No Python? `./image/build-image.sh` takes the same options and runs it in Docker.)
 Only the FAT boot partition is edited: the project goes to `bootfs/headunit/package`, along with a
-one-time `firstrun.sh` hook in `cmdline.txt`.
-
-1. Flash with **Raspberry Pi Imager**: *Choose OS → Use custom*. When Imager offers **OS
-   customisation, choose No**. The image sets everything itself, and Raspberry Pi's setup wizard never appears:
-   - user **headunit**, password **headunit**, logged in to the desktop automatically
-   - United States, American English (`en_US.UTF-8`), time zone America/Chicago, US keyboard
-   - network name `<vehicle>-headunit` (for example `miata-headunit.local`)
-2. Before you eject, open the **bootfs** drive → `headunit/headunit.conf` to change any of those, and add
-   Wi-Fi (`WIFI_SSID`/`WIFI_PSK`), the phone hotspot, and `DISPLAY_TYPE=monitor` for a bench monitor.
-   For Hudiy, put `hudiy_installer.tar.gz` from your order email in `headunit/hudiy/` (or pass `--hudiy` to
-   make-image.py) and your **order number** in `HUDIY_ORDER="#…"`. Hudiy's installer asks for the order
-   number and checks it online (that's its license check); first boot answers that prompt for you, then
-   deletes the installer and the order number from the card.
-3. Boot the Pi on the bench, within range of Wi-Fi. The first power-up sets up the user and region, then
-   reboots. The second boot installs Hudiy, then the add-ons, and reboots into Hudiy; the maps download in the background afterwards
-   (CarPlay / Android Auto starts by itself). This takes **15–45 minutes**. The log is
-   `bootfs/headunit/firstboot.log`. Passwords in `headunit.conf` are erased from the card once they're used.
-4. Change the password: *Settings → Developer → Open terminal*, then type `passwd`.
+one-time `firstrun.sh` hook in `cmdline.txt`, `headunit.conf` and `README-FIRST.txt`.
 
 **Hudiy and CarPlay follow the map skin:** with *Settings → Driving → Skin Hudiy with the map skin* on
 (the default), Hudiy's own screens take the skin's colors and a matching background picture, and CarPlay /

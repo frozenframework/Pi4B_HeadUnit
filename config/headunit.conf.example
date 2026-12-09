@@ -31,7 +31,8 @@ DISPLAY_TOUCH_MATRIX=
 MAPS_AUTO=1
 
 # Login for the head unit (desktop logs in automatically; used for the terminal / SSH / sudo).
-# Change the password after setup with: passwd   (it's erased from this card on first boot)
+# Put your own password here BEFORE the first boot (it's erased from this card once it's set). Left as
+# "headunit", first boot warns in firstboot.log; change it later with: passwd
 HU_USERNAME=headunit
 HU_PASSWORD=headunit
 

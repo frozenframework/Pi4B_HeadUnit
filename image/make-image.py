@@ -80,6 +80,7 @@ else
   usermod -s /bin/bash -aG "${G#,}" "$U"
   [ -d "/home/$U" ] || { cp -a /etc/skel "/home/$U"; chown -R "$U:$U" "/home/$U"; }
   echo "$U:$P" | chpasswd
+  [ "$P" = headunit ] && echo "!! the password is still the default 'headunit': change it (Settings > Developer > Open terminal, passwd)"
   echo "$U ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/010_pi-nopasswd; chmod 440 /etc/sudoers.d/010_pi-nopasswd
   # Raspberry Pi's own "skip the wizard" path: desktop autologin as this user, remove the wizard.
   mkdir -p /var/lib/userconf-pi; touch /var/lib/userconf-pi/autologin
@@ -214,6 +215,52 @@ def package_files():
                 continue
             yield p, p.relative_to(PACKAGE_ROOT).as_posix()
 
+def readme_first(vname, vehicle, tier, region, has_hudiy):
+    """bootfs:/headunit/README-FIRST.txt - the steps for this card (its vehicle, and whether Hudiy's
+    installer is already on it). Plain text, Windows line ends, so any computer opens it."""
+    maps = "the whole US" if region == "us" else "Texas + neighbours (TX, LA, OK, NM, AR)"
+    size = "about 20 GB" if region == "us" else "a few GB"
+    L = [f"HEAD UNIT CARD FOR: {vname}   (tier {tier}, maps: {maps})", "",
+         "BEFORE THE FIRST BOOT - edit headunit.conf in this folder (any text editor):",
+         "  HU_PASSWORD=   your own password for the head unit (instead of 'headunit')",
+         "  WIFI_SSID= / WIFI_PSK=   your home Wi-Fi: first boot downloads Hudiy's parts and the map",
+         "  HOTSPOT_SSID= / HOTSPOT_PSK=   your phone's hotspot (optional: updates and live traffic away from home)",
+         '  HUDIY_ORDER="#..."   your Hudiy order number (from the purchase email). Without it Hudiy',
+         "                       (CarPlay / Android Auto) isn't installed."]
+    if has_hudiy:
+        L += ["  The Hudiy installer is already on this card (folder 'hudiy'). This card is PRIVATE: it holds",
+              "  your licensed installer - don't share it."]
+    else:
+        L += ["  Put hudiy_installer.tar.gz from the purchase email (not unpacked) into the 'hudiy' folder."]
+    L += ["  Passwords and the order number are erased from this card after they're used.", "",
+          "FIRST BOOT", "  Eject, put the card in the Pi, power it on the bench in Wi-Fi range. It reboots twice",
+          "  by itself: 15-45 minutes. Progress: firstboot.log in this folder. Something wrong: diag.txt here",
+          "  (written about 90 s after every boot).", "",
+          "AFTER IT'S UP",
+          f"  1. Routing + search ({size}) don't download by themselves: send them from your computer -",
+          "     Settings > Developer > SSH login over Wi-Fi: On, then on the computer:",
+          f"       python3 tools/push-maps.py HEADUNIT_MAPS --host {vehicle}-headunit.local",
+          "     or copy the HEADUNIT_MAPS folder to a USB stick formatted exFAT (FAT32 can't hold the",
+          "     routing file) and plug it in: it's imported by itself. Until then: no search, no routes.",
+          "  2. Live traffic (optional): Settings > Driving > Traffic > TomTom key (free at developer.tomtom.com).",
+          "     Your past drives (optional): traffic-seed.json at the top of a USB stick (tools/timeline-traffic.py).",
+          "  3. GPS (Adafruit Ultimate GPS): a CR1220 coin cell keeps its clock and satellites while parked",
+          "     (fix in seconds). Inside the dash, an external antenna (Adafruit 960 + 851) helps a lot."]
+    if vehicle in ("miata", "f250") and str(tier) == "3":
+        L += ["  4. This card expects the CarPiHAT. Before it's fitted (Pi on a switched USB-C supply), the head",
+              "     unit still works: it runs while the key is on and loses power at key-off (files are written",
+              "     so that's safe), restarts if cranking drops the power, takes the time from the GPS, and dims",
+              "     the screen at sunset. Fitting the CarPiHAT later needs no changes. Wiring: " +
+              ("docs/Miata_CDX-F5710_Harness_to_CarPiHAT.pdf." if vehicle == "miata" else "README.md, section 3.")]
+    if vehicle == "frontier":
+        L += ["  4. Steering-wheel buttons: Settings > Developer > Open terminal, then",
+              "       sudo /opt/headunit/bin/hu-swc.py --raw     (each button should move one value)",
+              "       sudo /opt/headunit/bin/hu-swc.py --learn   (key ON; hold each button when asked)",
+              "       sudo systemctl restart headunit-swc",
+              "     The backup camera shows by itself in reverse (key on)."]
+    L += ["", "The full guide: README.md in the project, section 1."]
+    return "\r\n".join(L) + "\r\n"
+
 def patch_boot(img, vehicle, tier, region, hudiy, sets=None, splash=None):
     """Write the head-unit files + first-run hook into the image's FAT boot partition (in place)."""
     from pyfatfs.PyFatFS import PyFatFS
@@ -239,13 +286,7 @@ def patch_boot(img, vehicle, tier, region, hudiy, sets=None, splash=None):
         conf = "\n".join(lines) + "\n"
         fat_write(fs, "/headunit/headunit.conf", conf.encode())
         vname = next((l.split('"')[1] for l in (PACKAGE_ROOT / "config" / f"{vehicle}.conf").read_text().splitlines() if l.startswith("VEHICLE_NAME")), vehicle)
-        fat_write(fs, "/headunit/README-FIRST.txt", (
-            f"Head unit image for: {vname}\r\n"
-            "1. Edit headunit.conf in this folder if needed (tier, map region, Wi-Fi).\r\n"
-            "2. Put the Hudiy installer from your purchase email into the 'hudiy' folder.\r\n"
-            "3. Eject, put the card in the Pi, and power it on the bench with Wi-Fi in range.\r\n"
-            "   It reboots twice by itself. First boot takes 15-45 minutes.\r\n"
-            "   Progress log: firstboot.log in this folder.\r\n").encode())
+        fat_write(fs, "/headunit/README-FIRST.txt", readme_first(vname, vehicle, tier, region, bool(hudiy)).encode())
         if splash:   # your boot image (stays out of the project and GitHub; setup.d/25-bootsplash.sh uses it)
             fat_write(fs, "/headunit/boot-splash.png", Path(splash).read_bytes())
         fat_mkdirs(fs, "/headunit/hudiy")

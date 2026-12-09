@@ -53,6 +53,10 @@ assert fs.readtext("/headunit/package/VERSION").strip() == "9.9.9" and not fs.ex
 conf = fs.readtext("/headunit/headunit.conf")
 assert "TIER=3" in conf and "MAP_REGION=us" in conf and "VEHICLE=f250" in conf and fs.listdir("/headunit/hudiy") == ["hudiy_installer.sh"]
 assert "headunit/firstrun.sh" in fs.readtext("/cmdline.txt")
+rf = fs.readtext("/headunit/README-FIRST.txt")
+assert "1997 Ford F-250" in rf and "HU_PASSWORD" in rf and "HUDIY_ORDER" in rf and "already on this card" in rf and "PRIVATE" in rf
+assert "push-maps.py HEADUNIT_MAPS --host f250-headunit.local" in rf and "exFAT" in rf and "TomTom key" in rf and "CR1220" in rf
+assert "expects the CarPiHAT" in rf and "\r\n" in rf and "hu-swc" not in rf
 fs.close()
 assert (T / "out" / "headunit-f250-9.9.9-with-hudiy.img.xz.sha256").read_text().split()[1] == xzf.name
 print("1) fast build: one valid xz stream; same as the official image outside the boot partition; release files, tier 3, Hudiy")
@@ -60,5 +64,10 @@ print("1) fast build: one valid xz stream; same as the official image outside th
 out = build(single)
 assert "fast build" not in out and (T / "out" / "headunit-f250-9.9.9.img.xz").exists()
 subprocess.run(["xz", "-t", str(T / "out" / "headunit-f250-9.9.9.img.xz")], check=True)
-print("2) a single-block base image: the full rebuild, as before")
+import importlib.util
+spec = importlib.util.spec_from_file_location("mi", ROOT / "image/make-image.py"); mi = importlib.util.module_from_spec(spec); spec.loader.exec_module(mi)
+pub = mi.readme_first("2017 Nissan Frontier", "frontier", 3, "texas-plus", False)
+assert "into the 'hudiy' folder" in pub and "PRIVATE" not in pub and "hu-swc.py --learn" in pub and "CarPiHAT" not in pub and "a few GB" in pub
+assert max(len(l) for l in pub.splitlines()) < 110
+print("2) a single-block base image: the full rebuild, as before; each card's own steps (vehicle, with or without Hudiy)")
 print("image fast: all tests passed")
