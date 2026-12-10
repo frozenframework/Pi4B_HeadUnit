@@ -184,6 +184,10 @@ pip install pyvalhalla==3.9.1 osmium
 python3 maps/build-routing.py --region texas-plus           # TX, LA, OK, NM, AR (about 30-60 min)
 python3 maps/build-routing.py --region us                  # whole US: use the Windows PC (16 GB+ RAM, a few hours)
 ```
+The routing data has the **ground's height along every road** built in (for *Less stops* and hills, below): the
+first build downloads the terrain (SRTM, about 10 GB for the whole US, 2-3 GB for texas-plus) into
+`hu-maps-work/heights` and keeps it for the next builds. A dropped download: run the same command again - it
+continues, without building the routing graph again. `--no-heights` builds without (routing as before, no hills).
 **Search near you:** a name search ("heb", "walmart") lists the closest matches around the car (or the city /
 ZIP typed: "walmart conroe"): it starts 5 miles out and widens (10, 15, 20, ...) until it finds one, up to
 *Settings → Maps → Search radius* (5–50 miles, 20 unless changed); a place whose name has the words
@@ -210,6 +214,16 @@ that avoid turns and prefer highways, counts the traffic lights, the likely stop
 a bigger road) and the turns on each, and takes the one with the fewest, as long as it's at most 50 %
 longer. After you press Go it says how it compares, e.g. "8 fewer stops, 3 min longer". To make
 *Less stops* the default for a car, add `ROUTE_STYLE=manual` to `/etc/headunit/headunit.conf`.
+
+**Less stops and hills:** with routing data that has heights (above), *Less stops* also looks at the slope you'd
+wait on at each stop - the last 50 m before a stop sign, a traffic light, or a left turn where you may wait for
+a gap - in the direction you drive. A stop on a climb (a hill start) costs extra: 10 s for every % above 4 %
+(40 s at 8 %, at most 80 s from 12 %); a stop you come *down* to (3 % or more) counts half. Lights count half
+of that (green about half the time), left turns without a sign or light 30 %. When the best route still has a
+hill start, the head unit asks again with that approach left out, so a way round it can be found. After Go it
+says e.g. "Less stops: 1 fewer hill starts, 1 min longer". This is the *Balanced* strength; `HILL_STOPS=light`
+(hills only break ties), `strong` (steep hill starts, 8 % and more, avoided whenever a route within the 50 %
+exists) or `off` in `/etc/headunit/headunit.conf` change it. *Fastest* is never changed by hills.
 
 **Privacy: avoid license-plate cameras.** The Go sheet also has **Avoid Flock**: routes then go around
 the known Flock Safety cameras (or every plate reader: *Settings → Maps → Avoid license-plate cameras*,

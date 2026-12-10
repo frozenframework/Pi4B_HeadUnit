@@ -752,10 +752,16 @@ function cancelChoices() {
 function routeNote(r) {
   const parts = [], i = r.styleInfo;
   if (r.style === 'manual' && i && 'fastest' in i) {
-    const f = i.fastest;
-    parts.push(!f || f.stops <= i.stops ? t('nav.style_same', { n: i.stops })
-      : t('nav.style_saved', { n: f.stops - i.stops, min: Math.max(0, Math.round((r.summary.time - f.time) / 60)) }));
-    logEvent('route_style_result', { stops: i.stops, fastest: f?.stops, extra: f ? Math.round(r.summary.time - f.time) : null });
+    const f = i.fastest, min = f ? Math.max(0, Math.round((r.summary.time - f.time) / 60)) : 0;
+    // hill starts (stops on an uphill) the route got around: only known with a routing map that has heights
+    const hills = f && i.uphill != null && f.uphill != null ? f.uphill - i.uphill : 0;
+    if (f && f.stops > i.stops) {
+      parts.push(t('nav.style_saved', { n: f.stops - i.stops, min }));
+      if (hills > 0) parts.push(t('nav.hills_fewer', { n: hills }));
+    } else if (hills > 0) parts.push(t('nav.hills_saved', { n: hills, min }));
+    else parts.push(t('nav.style_same', { n: i.stops }));
+    logEvent('route_style_result', { stops: i.stops, fastest: f?.stops, extra: f ? Math.round(r.summary.time - f.time) : null,
+                                     uphill: i.uphill, fastestUphill: f?.uphill, downhill: i.downhill });
   }
   if (r.cameras) { parts.push(camNote(r.cameras)); logEvent('route_cameras', { passed: r.cameras.passed, avoided: r.cameras.avoided }); }
   if (parts.length) toast(parts.join(' · '), 6500);

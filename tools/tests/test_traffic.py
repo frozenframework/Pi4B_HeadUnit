@@ -90,7 +90,7 @@ tt.clear(back[0]["edge"]); tt.close()
 print("3) traffic.tar: a speed written for a road direction changes the next route; closed = around; cleared = as before")
 
 # 4) the engine: live TomTom along the route when online, the prediction when not
-calls, online, clock = [], {"v": True}, {"t": time.time()}
+calls, online, clock = [], {"v": True}, {"t": time.time() // 3600 * 3600 + 300}   # (5 min into an hour: the jump below stays in it)
 SEG = lambda kph, closed=False: json.dumps({"flowSegmentData": {"currentSpeed": kph, "freeFlowSpeed": 110, "confidence": 0.95,
     "roadClosure": closed, "coordinates": {"coordinate": [{"latitude": 30.30 + i * 0.005, "longitude": -95.45} for i in range(21)]}}})
 answer = {"tomtom": SEG(20), "dt": json.dumps({"features": []})}

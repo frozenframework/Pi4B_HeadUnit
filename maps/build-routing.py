@@ -14,11 +14,13 @@ Setup once:   python3 -m venv hu-maps && source hu-maps/bin/activate   (Windows:
               pip install pyvalhalla==3.9.1 osmium
 Run:          python3 build-routing.py --region texas-plus
               python3 build-routing.py --region us                    (needs ~16 GB RAM, a few hours)
+  Terrain heights are built into the routing (Less stops avoids stopping on a climb): about 10 GB of
+  terrain for the whole US is downloaded once (kept in hu-maps-work/heights); --no-heights skips that.
   Street addresses ("1234 N Main St, Conroe") are included; --no-addresses leaves them out (smaller).
   OpenStreetMap lacks many country-road house numbers: --texas-county Montgomery (repeatable) or
   --all-texas-addresses adds the Texas 911 address points too (or add them later: add-addresses.py).
 """
-import argparse, hashlib, importlib.util, json, os, shutil, sqlite3, subprocess, sys, tarfile, time, urllib.error, urllib.request
+import argparse, hashlib, importlib.util, json, math, os, shutil, sqlite3, subprocess, sys, tarfile, time, urllib.error, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -108,17 +110,96 @@ def valhalla_env():
     libs = Path(valhalla.__file__).resolve().parent.parent / "pyvalhalla.libs"
     return {**os.environ, "PATH": str(libs) + os.pathsep + os.environ.get("PATH", "")}
 
-def build_routing(pbfs, work, out):
+SKADI = "https://elevation-tiles-prod.s3.amazonaws.com/skadi/"   # SRTM terrain heights, 1 degree squares (AWS open data)
+
+def height_cells(tiles):
+    """The 1 x 1 degree squares the road network touches: from the built tiles of levels 1 (1 degree) and
+    2 (0.25 degree), so no terrain is downloaded for ocean or roadless land."""
+    cells = set()
+    for level, size in ((1, 1.0), (2, 0.25)):
+        cols = int(360 / size)
+        for f in (tiles / str(level)).rglob("*.gph"):
+            tid = int("".join(f.relative_to(tiles / str(level)).with_suffix("").parts))
+            lat, lon = -90 + (tid // cols) * size, -180 + (tid % cols) * size
+            cells.add((math.floor(lat), math.floor(lon)))
+    return cells
+
+def skadi_name(lat, lon):
+    return f"{'N' if lat >= 0 else 'S'}{abs(lat):02d}{'E' if lon >= 0 else 'W'}{abs(lon):03d}"
+
+def download_heights(cells, folder, tries=5):
+    """Terrain heights for these squares into folder/N30/N30W096.hgt.gz (Valhalla reads them gzipped).
+    Squares already there are kept (running again continues); squares that are all sea don't exist
+    on the server and are remembered in missing.txt. Returns (got, missing, failed)."""
+    from concurrent.futures import ThreadPoolExecutor
+    folder.mkdir(parents=True, exist_ok=True)
+    gone_file = folder / "missing.txt"
+    gone = set(gone_file.read_text().split()) if gone_file.exists() else set()
+    todo = [(la, lo) for la, lo in sorted(cells) if skadi_name(la, lo) not in gone
+            and not (folder / skadi_name(la, lo)[:3] / (skadi_name(la, lo) + ".hgt.gz")).exists()]
+    log(f"terrain heights: {len(cells) - len(todo)} of {len(cells)} squares already here, downloading {len(todo)}")
+    done = {"got": 0, "missing": [], "failed": []}
+    def one(cell):
+        name = skadi_name(*cell); dest = folder / name[:3] / (name + ".hgt.gz")
+        dest.parent.mkdir(exist_ok=True); part = dest.with_suffix(".gz.part")
+        for attempt in range(tries):
+            try:
+                with urllib.request.urlopen(f"{SKADI}{name[:3]}/{name}.hgt.gz", timeout=120) as r, open(part, "wb") as f:
+                    shutil.copyfileobj(r, f, 1 << 20)
+                part.replace(dest); done["got"] += 1; return
+            except urllib.error.HTTPError as e:
+                if e.code in (403, 404): done["missing"].append(name); return   # all sea: no file
+            except Exception:
+                pass
+            time.sleep(2 * (attempt + 1))
+        done["failed"].append(name)
+    with ThreadPoolExecutor(8) as ex:
+        for i, _ in enumerate(ex.map(one, todo), 1):
+            if i % 50 == 0 or i == len(todo): log(f"terrain heights: {i}/{len(todo)}")
+    if done["missing"]: gone_file.write_text("\n".join(sorted(gone | set(done["missing"]))))
+    return done["got"], done["missing"], done["failed"]
+
+def build_routing(pbfs, work, out, heights=True):
+    """The Valhalla routing graph. With heights (the default), the ground's height along every road is
+    built in (terrain from SRTM): Less stops then knows which stops are on a hill (bin/hu_route_style.py).
+    Built in two halves, so a dropped terrain download doesn't cost the hours of the first: the graph
+    up to Valhalla's "restrictions" stage, then the heights for the squares it covers, then the rest."""
     from valhalla import get_config
-    tiles = work / "valhalla_tiles"
-    if tiles.exists(): shutil.rmtree(tiles)
-    tiles.mkdir(parents=True)
-    cfg = get_config(tile_extract="", tile_dir=str(tiles), verbose=True)
+    tiles = work / "valhalla_tiles"; stage = work / "valhalla_tiles.stage"
+    newest = max(Path(p).stat().st_mtime for p in pbfs)
+    resume = heights and stage.exists() and stage.read_text().strip() == "restrictions" and tiles.exists() \
+        and stage.stat().st_mtime > newest
+    if not resume:
+        if tiles.exists(): shutil.rmtree(tiles)
+        tiles.mkdir(parents=True); stage.unlink(missing_ok=True)
+    cfg = json.loads(json.dumps(get_config(tile_extract="", tile_dir=str(tiles), verbose=True)))   # (a copy: pyvalhalla shares it)
+    cfg["additional_data"]["elevation"] = ""
     cfg["mjolnir"]["concurrency"] = os.cpu_count() or 4
     cfg["mjolnir"]["timezone"] = ""; cfg["mjolnir"]["admin"] = ""   # skip optional admin/timezone DBs
     cfg_path = work / "valhalla.json"; cfg_path.write_text(json.dumps(cfg, indent=1))
-    log("building routing graph (this is the slow part)")
-    subprocess.run([valhalla_bin("valhalla_build_tiles"), "-c", str(cfg_path), *map(str, pbfs)], check=True, env=valhalla_env())
+    run = lambda *args: subprocess.run([valhalla_bin("valhalla_build_tiles"), "-c", str(cfg_path), *args, *map(str, pbfs)],
+                                       check=True, env=valhalla_env())
+    if resume:
+        log("routing graph: continuing the build that stopped before the terrain heights")
+    else:
+        log("building routing graph (this is the slow part)")
+        if not heights:
+            run()
+        else:
+            run("-e", "restrictions"); stage.write_text("restrictions")
+    if heights:
+        hfolder = work / "heights"
+        got, missing, failed = download_heights(height_cells(tiles), hfolder)
+        if failed:
+            sys.exit(f"Couldn't download terrain heights for {len(failed)} squares (e.g. {failed[0]}): check the internet "
+                     "connection and run the same command again - it continues where it stopped (the routing graph "
+                     "isn't built again). Or add --no-heights to build without them (no hill check for Less stops).")
+        log(f"terrain heights ready ({got} downloaded, {len(missing)} all-sea squares skipped): adding them to the roads")
+        cfg["additional_data"]["elevation"] = str(hfolder.resolve()); cfg_path.write_text(json.dumps(cfg, indent=1))
+        stage.write_text("elevating")                    # (stopped in here: the next run starts over - tiles half done)
+        run("-s", "elevation", "-e", "cleanup"); stage.write_text("done-heights")
+    else:
+        stage.write_text("done")
     tar_path = out / "valhalla_tiles.tar"
     log("packing", tar_path.name, "(with index.bin, so the head unit's router starts in a second)")
     sys.path.insert(0, str(HERE.parent / "bin")); import hu_valhalla_tar
@@ -126,13 +207,16 @@ def build_routing(pbfs, work, out):
     log(f"packed {n:,} routing tiles")
     return tar_path
 
-def routing_already_built(pbfs, work, out):
+def routing_already_built(pbfs, work, out, heights=True):
     """The routing graph from a run that stopped later (e.g. in the search step) is reused instead of
     spending hours building it again: valhalla_tiles.tar is newer than the map data and holds every
-    tile that was built."""
+    tile that was built - and has the terrain heights, when they're wanted."""
     tar_path, tiles = out / "valhalla_tiles.tar", work / "valhalla_tiles"
     if not tar_path.exists() or not tiles.exists(): return False
     if tar_path.stat().st_mtime < max(Path(p).stat().st_mtime for p in pbfs): return False
+    stage = work / "valhalla_tiles.stage"
+    done = stage.read_text().strip() if stage.exists() else "done"          # (older builds: no heights)
+    if done not in ("done", "done-heights") or (heights and done != "done-heights"): return False
     try:
         with tarfile.open(tar_path) as t: n = sum(1 for m in t if m.isfile() and m.name.endswith(".gph"))
     except (tarfile.TarError, OSError):
@@ -266,6 +350,8 @@ def main():
     ap.add_argument("--texas-county", action="append", default=[], metavar="COUNTY",
                     help="also add Texas 911 house numbers for this county (repeat for more): see add-addresses.py")
     ap.add_argument("--all-texas-addresses", action="store_true", help="add Texas 911 house numbers for every county")
+    ap.add_argument("--no-heights", action="store_true",
+                    help="build routing without terrain heights (smaller download; Less stops then can't see hills)")
     ap.add_argument("--skip-routing", action="store_true"); ap.add_argument("--skip-search", action="store_true")
     a = ap.parse_args()
     check_packages(routing=not a.skip_routing, search=not a.skip_search)
@@ -277,11 +363,11 @@ def main():
         pbfs = [download(f"{GEOFABRIK}{g}-latest.osm.pbf", work / (g.split("/")[-1] + "-latest.osm.pbf")) for g in reg["geofabrik"]]
     files = {}
     if not a.skip_routing:
-        if routing_already_built(pbfs, work, out):
+        if routing_already_built(pbfs, work, out, heights=not a.no_heights):
             log("routing graph already built from this map data; reusing it (delete HEADUNIT_MAPS/valhalla_tiles.tar to rebuild)")
             files["routing"] = "valhalla_tiles.tar"
         else:
-            files["routing"] = build_routing(pbfs, work, out).name
+            files["routing"] = build_routing(pbfs, work, out, heights=not a.no_heights).name
     elif (out / "valhalla_tiles.tar").exists():
         files["routing"] = "valhalla_tiles.tar"
     if a.skip_search and (out / "search.sqlite").exists():
@@ -294,7 +380,9 @@ def main():
             aa.add_to_db(out / "search.sqlite", [aa.fetch_county(c.strip().title(), work / "addresses")
                                                  for c in (["*"] if a.all_texas_addresses else a.texas_county)])
     manifest = {"region": a.region, "name": reg["name"], "bbox": reg["bbox"], "built": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                "sources": [p.name for p in pbfs], "files": files, "format": 1}
+                "sources": [p.name for p in pbfs], "files": files, "format": 1,
+                "heights": "routing" in files and (work / "valhalla_tiles.stage").exists()
+                           and (work / "valhalla_tiles.stage").read_text().strip() == "done-heights"}
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1))
     size = sum(f.stat().st_size for f in out.iterdir()) / 2**30
     log(f"done: {out.resolve()}  ({size:.2f} GB). Send it to the head unit with tools/push-maps.py (or a USB stick).")

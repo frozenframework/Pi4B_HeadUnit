@@ -86,6 +86,7 @@ DEFAULT_SETTINGS = {"theme": C("DEFAULT_THEME", "neon-overdrive"), "units": "imp
                     "language": system_language(), "lastPos": None, "activeRoute": None,
                     "syncHudiyColors": True, "nightAuto": True, "startOnMap": True, "phoneScreen": "map", "callScreen": "map",
                     "voicePack": "standard", "mapView": "bird", "routeStyle": C("ROUTE_STYLE", "fastest"),
+                    "hillStops": C("HILL_STOPS", "balanced"),
                     "avoidCameras": C("AVOID_CAMERAS", "off"), "avoidCamerasWhich": "flock", "routeChoices": True, "searchRadius": 20,
                     "dayNight": False, "dayTheme": "sunset-junction", "nightTheme": C("DEFAULT_THEME", "neon-overdrive"),
                     "display": {"level": 100, "auto": True, "day": 100, "night": 45, "method": "auto"}, "radio": {"band": "FM", "FM": 101100, "AM": 740,
@@ -470,6 +471,12 @@ def route_payload(trip, shape, units, style, info, cams):
     return {"shape": shape, "maneuvers": man, "summary": {"length": s["length"], "time": s["time"], "units": units}, "style": style, "styleInfo": info,
             "cameras": cams}
 
+def hills_preset():
+    """Less stops and hills (bin/hu_route_style.py HILLS): the saved strength - off, light, balanced (the
+    default) or strong. Needs a routing map built with heights (maps/build-routing.py); without, no effect."""
+    import hu_route_style
+    return hu_route_style.preset(settings().get("hillStops", "balanced"))
+
 def do_route(body):
     actor = get_actor()
     if actor is None:
@@ -483,7 +490,7 @@ def do_route(body):
         calls[0] += 1
         if style == "manual":
             import hu_route_style                         # (a second try around cameras: the quick way)
-            t, i = hu_route_style.plan(actor, r, quick=bool(body.get("quick")) or calls[0] > 1)
+            t, i = hu_route_style.plan(actor, r, quick=bool(body.get("quick")) or calls[0] > 1, hills=hills_preset())
         else:
             raw = actor.route(json.dumps(r))
             t, i = (json.loads(raw) if isinstance(raw, str) else raw)["trip"], None
@@ -514,10 +521,11 @@ def do_route_options(body):
     which = settings().get("avoidCamerasWhich", "flock") if settings().get("avoidCamerasWhich") in ("flock", "all") else "flock"
     have_cams = CAMERAS.status()["count"] > 0
     locs = req["locations"]; ends = [(locs[0]["lon"], locs[0]["lat"]), (locs[-1]["lon"], locs[-1]["lat"])]
-    cands = S.candidates(actor, req)
+    hills = hills_preset()
+    cands = S.candidates(actor, req, hills=hills)
     opts = []                                            # (key, trip, counts, style, avoid)
     opts.append(("fastest", cands[0][0], cands[0][1], "fastest", "off"))
-    m = S.best_manual(cands); opts.append(("manual", m[0], m[1], "manual", "off"))
+    m = S.best_manual(cands, hills); opts.append(("manual", m[0], m[1], "manual", "off"))
     for t, c, src in cands[1:]:
         if src == "alt": opts.append(("alt", t, c, "fastest", "off"))
     if have_cams and req["costing"] == "auto":
