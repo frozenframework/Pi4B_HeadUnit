@@ -14,6 +14,8 @@ Setup once:   python3 -m venv hu-maps && source hu-maps/bin/activate   (Windows:
               pip install pyvalhalla==3.9.1 osmium
 Run:          python3 build-routing.py --region texas-plus
               python3 build-routing.py --region us                    (needs ~16 GB RAM, a few hours)
+  Scenic routes also use the USGS land-cover map (water, woods, fields, towns): download it once from
+  https://www.mrlc.gov/data (Annual NLCD -> Land Cover, CONUS) into hu-maps-work/landcover/ - see build-landcover.py.
   Terrain heights are built into the routing (Less stops avoids stopping on a climb): about 10 GB of
   terrain for the whole US is downloaded once (kept in hu-maps-work/heights); --no-heights skips that.
   Street addresses ("1234 N Main St, Conroe") are included; --no-addresses leaves them out (smaller).
@@ -340,6 +342,36 @@ def check_packages(routing, search):
                  "    pip install " + " ".join(missing) + "\n"
                  "then run this again (anything already downloaded is kept).")
 
+sys.path.insert(0, str(HERE.parent / "bin"))
+
+def landcover_step(a, reg, work, out):
+    """landcover.bin from the USGS land-cover GeoTIFF in hu-maps-work/landcover/ (or --landcover): made once,
+    again only when that file is newer. No GeoTIFF: a note, and the maps work without (scenic routes then
+    score curves, hills and the roads only)."""
+    if a.no_landcover: return "landcover.bin" if (out / "landcover.bin").exists() else None
+    spec = importlib.util.spec_from_file_location("build_landcover", HERE / "build-landcover.py")
+    bl = importlib.util.module_from_spec(spec); spec.loader.exec_module(bl)
+    where = Path(a.landcover) if a.landcover else work / "landcover"
+    src = bl.find_tif(where) if where.exists() else None
+    dest = out / "landcover.bin"
+    if not src:
+        if not dest.exists():
+            log(f"no land cover yet: for scenic routes put the USGS land-cover GeoTIFF (https://www.mrlc.gov/data -> Annual NLCD, "
+                f"Land Cover, CONUS) or its .zip in {where} and run this again (see maps/build-landcover.py)")
+        return "landcover.bin" if dest.exists() else None
+    same = False
+    if dest.exists() and dest.stat().st_mtime > src.stat().st_mtime:
+        try:
+            import hu_landcover; old = hu_landcover.LandCover(dest); same = old.h.get("bbox") == reg["bbox"]; old.close()
+        except Exception: same = False
+    if same:
+        log("land cover already made from", src.name); return "landcover.bin"
+    if importlib.util.find_spec("tifffile") is None or importlib.util.find_spec("imagecodecs") is None:
+        log("land cover: needs 'pip install tifffile imagecodecs numpy' in the map-building environment; skipped for now")
+        return "landcover.bin" if dest.exists() else None
+    bl.build(src, dest, reg["bbox"], 60, work)
+    return "landcover.bin"
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--region", default="texas-plus", choices=sorted(k for k in REGIONS if not k.startswith("_")))
@@ -352,6 +384,9 @@ def main():
     ap.add_argument("--all-texas-addresses", action="store_true", help="add Texas 911 house numbers for every county")
     ap.add_argument("--no-heights", action="store_true",
                     help="build routing without terrain heights (smaller download; Less stops then can't see hills)")
+    ap.add_argument("--landcover", metavar="PATH", help="the USGS land-cover GeoTIFF (or .zip / folder) for scenic routes "
+                    "(default: whatever is in hu-maps-work/landcover/)")
+    ap.add_argument("--no-landcover", action="store_true", help="don't make landcover.bin")
     ap.add_argument("--skip-routing", action="store_true"); ap.add_argument("--skip-search", action="store_true")
     a = ap.parse_args()
     check_packages(routing=not a.skip_routing, search=not a.skip_search)
@@ -370,6 +405,8 @@ def main():
             files["routing"] = build_routing(pbfs, work, out, heights=not a.no_heights).name
     elif (out / "valhalla_tiles.tar").exists():
         files["routing"] = "valhalla_tiles.tar"
+    lc = landcover_step(a, reg, work, out)                # land cover for scenic routes (maps/build-landcover.py)
+    if lc: files["landcover"] = lc
     if a.skip_search and (out / "search.sqlite").exists():
         files["search"] = "search.sqlite"
     if not a.skip_search:

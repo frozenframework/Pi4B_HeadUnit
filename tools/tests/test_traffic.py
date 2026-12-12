@@ -234,7 +234,7 @@ if shutil.which("node"):
     js = re.search(r"(const TRAFFIC_EVERY = .*?\nasync function trafficCheck\(remaining\) \{.*?\n\}\n)", nav, re.S).group(1) + r"""
 const SIM = false, PREVIEW = false;
 let now = 1e9; Date.now = () => now; const logs = []; const logEvent = (e, f) => logs.push([e, f]);
-const toast = () => {}, say = () => {}, t = (k, v) => k + JSON.stringify(v || {}); const camsOn = () => false;
+const toast = () => {}, say = () => {}, t = (k, v) => k + JSON.stringify(v || {}); const camsOn = () => false, savedStyle = () => "fastest";
 let answer = null, began = null; const api = async (u, o) => u === '/api/route' ? answer : {};
 const beginRoute = (r, d, why) => { began = why; };
 const state = { route: {}, rerouting: false, settings: { traffic: true }, pos: [0, 0], dest: { lnglat: [1, 1] }, speed: 20, heading: 0,

@@ -477,20 +477,40 @@ def hills_preset():
     import hu_route_style
     return hu_route_style.preset(settings().get("hillStops", "balanced"))
 
+LANDCOVER_FILE = MAPS_DIR / "landcover.bin"
+_lc = {"obj": None, "mtime": None}
+def landcover():
+    """The land cover for scenic routes (maps/build-landcover.py -> landcover.bin, sent with the maps), or None.
+    Opened again when a new file arrives."""
+    import hu_landcover
+    try: mt = LANDCOVER_FILE.stat().st_mtime
+    except OSError: mt = None
+    if mt != _lc["mtime"]:
+        if _lc["obj"]: _lc["obj"].close()
+        _lc["obj"] = hu_landcover.open_landcover(LANDCOVER_FILE) if mt else None; _lc["mtime"] = mt
+    return _lc["obj"]
+
+# the vehicle's scenic weights (bin/hu_route_scenic.py): balanced, or driver (twisty + hilly roads: the Miata)
+SCENIC_STYLE = C("SCENIC_STYLE", "driver" if C("VEHICLE_ID", "") == "miata" else "balanced")
+
 def do_route(body):
     actor = get_actor()
     if actor is None:
         return {"error": "no_routing_data", "message": "Routing data isn't installed yet. See README: Maps."}
     req = route_request(body); units = req["units"]
-    # route style (bin/hu_route_style.py): fastest, or "manual" - fewer stops for a stick shift, even if longer
+    # route style: fastest, "manual" - fewer stops for a stick shift, even if longer (bin/hu_route_style.py) -
+    # or "scenic", the prettier way (bin/hu_route_scenic.py)
     style = body.get("style") or settings().get("routeStyle", "fastest")
-    if not (style == "manual" and req["costing"] == "auto"): style = "fastest"
+    if not (style in ("manual", "scenic") and req["costing"] == "auto"): style = "fastest"
     calls = [0]
     def route_fn(r):
         calls[0] += 1
         if style == "manual":
             import hu_route_style                         # (a second try around cameras: the quick way)
             t, i = hu_route_style.plan(actor, r, quick=bool(body.get("quick")) or calls[0] > 1, hills=hills_preset())
+        elif style == "scenic":
+            import hu_route_scenic
+            t, i = hu_route_scenic.plan(actor, r, quick=bool(body.get("quick")) or calls[0] > 1, style=SCENIC_STYLE, lc=landcover())
         else:
             raw = actor.route(json.dumps(r))
             t, i = (json.loads(raw) if isinstance(raw, str) else raw)["trip"], None
@@ -528,6 +548,14 @@ def do_route_options(body):
     m = S.best_manual(cands, hills); opts.append(("manual", m[0], m[1], "manual", "off"))
     for t, c, src in cands[1:]:
         if src == "alt": opts.append(("alt", t, c, "fastest", "off"))
+    want_style = settings().get("routeStyle", "fastest"); scenic_info = None
+    if want_style == "scenic" and req["costing"] == "auto":     # (worked out only when it's the saved style: it asks more)
+        import hu_route_scenic
+        try:
+            t, scenic_info = hu_route_scenic.plan(actor, req, style=SCENIC_STYLE, lc=landcover())
+            opts.insert(1, ("scenic", t, S.measure(actor, t), "scenic", "off"))
+        except Exception as e:
+            log.warning("route options: scenic: %s", e)
     if have_cams and req["costing"] == "auto":
         def fastest_fn(r):
             raw = actor.route(json.dumps(r)); t = (json.loads(raw) if isinstance(raw, str) else raw)["trip"]
@@ -545,18 +573,19 @@ def do_route_options(body):
             o = out[seen[k]]
             if key not in o["labels"]: o["labels"].append(key)
             if avoid != "off": o["avoid"] = avoid
-            if style == "manual": o["style"] = "manual"
+            if style in ("manual", "scenic"): o["style"] = style
+            if style == "scenic": o["styleInfo"] = scenic_info
             continue
         if key == "alt" and sum(1 for o in out if "alt" in o["labels"]) >= 2: continue
         shape = decode_polyline6(t["legs"][0]["shape"])
         passed = len(sum(CAMERAS.on_route(shape, which, ends), [])) if have_cams else None
         seen[k] = len(out)
-        out.append({**route_payload(t, shape, units, style, S.info_of(c), None), "labels": [key], "avoid": avoid,
+        out.append({**route_payload(t, shape, units, style, scenic_info if key == "scenic" else S.info_of(c), None), "labels": [key], "avoid": avoid,
                     "stops": S.stops(c), "turns": c["left"] + c["right"] + c["uturn"], "camsPassed": passed,
                     "extra": round(t["summary"]["time"] - fastest_time)})
-    want_style = settings().get("routeStyle", "fastest"); want_cams = settings().get("avoidCameras", "off") != "off"
+    want_cams = settings().get("avoidCameras", "off") != "off"
     pick = next((i for i, o in enumerate(out) if want_cams and "cams" in o["labels"]), None)
-    if pick is None: pick = next((i for i, o in enumerate(out) if want_style == "manual" and "manual" in o["labels"]), 0)
+    if pick is None: pick = next((i for i, o in enumerate(out) if want_style in ("manual", "scenic") and want_style in o["labels"]), 0)
     return {"options": out, "pick": pick, "cameras": {"which": which, "known": have_cams}}
 
 # ---------------------------------------------------------------- diagnostics bundles (bin/hu-diag.sh --bundle)
@@ -1754,7 +1783,8 @@ async def status(request):
     man = read_json(MAPS_DIR / "manifest.json", {})
     st = read_json(STATE_FILE, {})
     return web.json_response({
-        "maps": {"basemap": (MAPS_DIR / "basemap.pmtiles").exists(), "routing": ROUTING_TAR.exists(), "search": SEARCH_DB.exists(), **man,
+        "maps": {"basemap": (MAPS_DIR / "basemap.pmtiles").exists(), "routing": ROUTING_TAR.exists(), "search": SEARCH_DB.exists(),
+                 "landcover": LANDCOVER_FILE.exists(), **man,
                  "routingPrep": read_json(ROUTING_STATUS, {}) if ROUTING_TAR.exists() else {}},
         "gps": {**gps.info(), "plugged": usb_gps_plugged(C("SYS_USB", "/sys/bus/usb/devices")),
                 "setup": gps_setup()}, "power": st, "radio": radio.status(), "sources": sources(), "theme": settings().get("theme"),

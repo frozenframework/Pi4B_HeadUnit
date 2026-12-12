@@ -378,7 +378,7 @@ async function trafficCheck(remaining) {
   try {
     const keep = state.routeChoice;
     const r = await api('/api/route', { json: { from: state.pos, to: state.dest.lnglat, heading: state.heading, heading_tolerance: 45, quick: true, drive: false,
-      style: keep ? keep.style : state.settings?.routeStyle === 'manual' ? 'manual' : 'fastest', avoid: keep ? keep.avoid : camsOn() ? state.settings.avoidCameras : 'off' } }).catch(() => null);
+      style: keep ? keep.style : savedStyle(), avoid: keep ? keep.avoid : camsOn() ? state.settings.avoidCameras : 'off' } }).catch(() => null);
     if (!r || r.error || !state.route || !r.traffic || r.traffic === 'none') return;
     const now = state.etaBase * (state.etaAdj || 1), next = r.summary.time;
     const sameWay = Math.abs(r.summary.length * (state.units === 'imperial' ? 1609.344 : 1000) - remaining) < Math.max(300, remaining * 0.03);
@@ -545,7 +545,7 @@ async function routeTo(dest, reason = 'new', at = null) {
   // Fastest / Less stops (bin/hu_route_style.py) and the cameras: the saved choice, or - rerouting - what the
   // route picked on the map was (route choices)
   const keep = (reason === 'reroute' || reason === 'resume' || reason === 'first_fix') && state.routeChoice;
-  const style = keep ? state.routeChoice.style : state.settings?.routeStyle === 'manual' ? 'manual' : 'fastest';
+  const style = keep ? state.routeChoice.style : savedStyle();
   const avoid = keep ? state.routeChoice.avoid : camsOn() ? state.settings.avoidCameras : 'off';
   const r = await api('/api/route', { json: { from, to: dest.lnglat, heading: at?.heading ?? (state.speed > 3 ? state.heading : null), heading_tolerance: at?.heading != null ? 30 : null, style, quick: reason === 'reroute' || reason === 'first_fix', avoid } })
     .catch(() => ({ error: 'route_failed' }));
@@ -616,8 +616,8 @@ async function resumeRoute() {
 // While the car is moving, Start goes by itself after a few seconds. Settings > Driving > Route choices
 // off: Go starts the saved choice straight away, as before.
 const CHOICE_WAIT = 10;
-const OPT_LABEL = { fastest: 'nav.opt_fastest', manual: 'nav.opt_manual', alt: 'nav.opt_alt' };
-const LABEL_ORDER = ['fastest', 'manual', 'cams', 'alt'];
+const OPT_LABEL = { fastest: 'nav.opt_fastest', manual: 'nav.opt_manual', scenic: 'nav.opt_scenic', alt: 'nav.opt_alt' };
+const LABEL_ORDER = ['fastest', 'manual', 'scenic', 'cams', 'alt'];
 const optTitle = (o, cams) => o.labels.filter(k => k !== 'alt' || o.labels.length === 1).sort((a, b) => LABEL_ORDER.indexOf(a) - LABEL_ORDER.indexOf(b))
   .map(k => k === 'cams' ? t(cams?.which === 'all' ? 'nav.opt_cams_alpr' : 'nav.opt_cams_flock') : t(OPT_LABEL[k])).join(' · ');
 const meters = (len, units) => len * (units === 'miles' ? 1609.344 : 1000);
@@ -711,6 +711,7 @@ function paintChoices(first = false) {
     const alpr = c.cams?.which === 'all';
     const facts = [fmtDist(meters(o.summary.length, o.summary.units), state.units),
       t(o.stops === 1 ? 'nav.opt_stop_one' : 'nav.opt_stops', { n: o.stops }),
+      o.style === 'scenic' && o.styleInfo?.scenic_m ? t('nav.opt_scenic_dist', { dist: fmtDist(o.styleInfo.scenic_m, state.units) }) : '',
       o.camsPassed == null ? '' : o.camsPassed === 1 ? t(alpr ? 'nav.opt_cam_one_alpr' : 'nav.opt_cam_one_flock')
         : t(alpr ? 'nav.opt_cams_n_alpr' : 'nav.opt_cams_n_flock', { n: o.camsPassed })].filter(Boolean);
     b.innerHTML = `<div class="ctop"><b>${esc(optTitle(o, c.cams))}</b><span class="ctime">${esc(fmtTime(o.summary.time))}</span></div>
@@ -763,21 +764,32 @@ function routeNote(r) {
     logEvent('route_style_result', { stops: i.stops, fastest: f?.stops, extra: f ? Math.round(r.summary.time - f.time) : null,
                                      uphill: i.uphill, fastestUphill: f?.uphill, downhill: i.downhill });
   }
+  if (r.style === 'scenic' && i && 'fastest' in i) {
+    // the scenic road on it, and what it costs ("Scenic: 18 mi of scenic road, 12 min longer")
+    const f = i.fastest, min = f ? Math.max(0, Math.round((r.summary.time - f.time) / 60)) : 0;
+    parts.push(t('nav.scenic_note', { dist: fmtDist(i.scenic_m || 0, state.units), min }));
+    logEvent('route_scenic_result', { score: i.score, fastest: f?.score, scenic_m: i.scenic_m, extra: f ? Math.round(r.summary.time - f.time) : null,
+                                      parts: i.parts, weights: i.weights });
+  }
   if (r.cameras) { parts.push(camNote(r.cameras)); logEvent('route_cameras', { passed: r.cameras.passed, avoided: r.cameras.avoided }); }
   if (parts.length) toast(parts.join(' · '), 6500);
 }
-// the route style on the Go sheet: Fastest / Less stops (kept for the next routes, and for reroutes)
+// the route style on the Go sheet: Fastest -> Less stops -> Scenic (kept for the next routes, and for reroutes)
+const STYLES = ['fastest', 'manual', 'scenic'];
+const savedStyle = () => STYLES.includes(state.settings?.routeStyle) ? state.settings.routeStyle : 'fastest';
 const STYLE_ICONS = {
   fastest: '<svg viewBox="0 0 24 24"><path d="M13 2L4.5 13.5H11l-1 8.5 8.5-11.5H12z"/></svg>',
   manual: '<svg viewBox="0 0 24 24"><circle cx="6" cy="5" r="1.6"/><circle cx="12" cy="5" r="1.6"/><circle cx="18" cy="5" r="1.6"/><circle cx="6" cy="19" r="1.6"/><circle cx="12" cy="19" r="1.6"/><path d="M6 6.6v10.8M12 6.6v10.8M18 6.6V12H6"/></svg>',
+  scenic: '<svg viewBox="0 0 24 24"><path d="M2 20l6.5-10 4 6 3-4.5L22 20z"/><circle cx="17" cy="6" r="2.2"/></svg>',
 };
+const STYLE_NAME = { fastest: 'nav.style_fastest', manual: 'nav.style_manual', scenic: 'nav.style_scenic' };
 function paintStyle() {
-  const m = state.settings?.routeStyle === 'manual';
-  $('routeStyle').innerHTML = `${STYLE_ICONS[m ? 'manual' : 'fastest']}<span>${esc(t(m ? 'nav.style_manual' : 'nav.style_fastest'))}</span>`;
-  $('routeStyle').classList.toggle('on', m);
+  const v = savedStyle();
+  $('routeStyle').innerHTML = `${STYLE_ICONS[v]}<span>${esc(t(STYLE_NAME[v]))}</span>`;
+  $('routeStyle').classList.toggle('on', v !== 'fastest');
 }
 async function toggleStyle() {
-  const v = state.settings?.routeStyle === 'manual' ? 'fastest' : 'manual';
+  const v = STYLES[(STYLES.indexOf(savedStyle()) + 1) % STYLES.length];
   state.settings = { ...state.settings, routeStyle: v }; paintStyle();
   logEvent('route_style', { style: v });
   saveSettings({ routeStyle: v }).then(s => { if (s) state.settings = s; }).catch(() => {});

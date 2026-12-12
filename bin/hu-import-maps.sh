@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Imports a HEADUNIT_MAPS folder (routing + search from maps/build-routing.py):
+# Imports a HEADUNIT_MAPS folder (routing + search + land cover from maps/build-routing.py):
 #   from a USB stick:  /media/hu/<stick>/HEADUNIT_MAPS   (copied; the stick is left as it was)
 #   over Wi-Fi:        /var/lib/headunit/incoming/HEADUNIT_MAPS   (sent by tools/push-maps.py; moved into
 #                      place, so it needs no extra space, and the inbox is emptied afterwards)
@@ -31,6 +31,7 @@ copy() {
 copy valhalla_tiles.tar routing
 copy search.sqlite search
 copy basemap.pmtiles maps
+copy landcover.bin maps              # land cover for scenic routes (maps/build-landcover.py)
 install -d "$D/maps"
 python3 - "$PACK/manifest.json" "$D/maps/manifest.json" "$D/maps/imported.json" <<'PY'
 import json, sys, os
