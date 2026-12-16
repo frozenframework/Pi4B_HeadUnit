@@ -23,6 +23,7 @@ less for every minute more - that takes at most MAX_EXTRA longer than the fastes
 import bisect, json, math
 import hu_landcover as LC
 import hu_route_style as S
+import hu_route_avoid as A
 
 WEIGHTS = {
     "balanced": {"curves": 0.35, "nature": 0.30, "road": 0.20, "hills": 0.15},
@@ -173,7 +174,7 @@ def candidates(actor, req, quick=False, lc=None):
     """[(trip, measure, source)] - the fastest first."""
     def ask(r, costing=None, alternates=0):
         try:
-            got = json.loads(actor.route(json.dumps({**r, "costing_options": {"auto": costing} if costing else {}, "alternates": alternates})))
+            got = json.loads(actor.route(json.dumps(A.merge(r, costing, alternates=alternates))))
         except Exception:
             return []
         return [got["trip"]] + [a["trip"] for a in got.get("alternates", [])]

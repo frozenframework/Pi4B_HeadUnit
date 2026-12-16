@@ -97,6 +97,9 @@ PY
   cat "/run/user/$UID_/headunit-traffic.json" 2>/dev/null || echo "(no traffic status yet: the bridge writes it once the map is up)"; echo
   du -h /var/lib/headunit/traffic/traffic.tar /var/lib/headunit/traffic/profile.sqlite 2>&1 | sed 's/^/on the card: /'
   [ -s "$H/.config/headunit/traffic-key" ] && echo "TomTom key: set" || echo "TomTom key: none"
+  sec "voice commands (bin/hu_listen.py: whether the speech model is there; nothing that was said)"
+  du -sh /var/lib/headunit/listen/models/* 2>&1 | sed 's/^/speech model: /'
+  /opt/headunit/venv/bin/python -c "import vosk; print('vosk', vosk.__version__ if hasattr(vosk, '__version__') else 'ok')" 2>&1 | tail -1
   sec "software updates"; cat /var/lib/headunit/update/status.json /var/lib/headunit/update/state.json 2>&1; echo; ls /opt/headunit-releases 2>&1; readlink -f /opt/headunit
   sec "network"; nmcli -t -f DEVICE,TYPE,STATE,CONNECTION dev 2>&1; ip -br addr 2>&1
   curl -s -o /dev/null -w "github.com: %{http_code}\n" -m 8 -I https://github.com/ 2>&1

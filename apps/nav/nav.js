@@ -378,7 +378,8 @@ async function trafficCheck(remaining) {
   try {
     const keep = state.routeChoice;
     const r = await api('/api/route', { json: { from: state.pos, to: state.dest.lnglat, heading: state.heading, heading_tolerance: 45, quick: true, drive: false,
-      style: keep ? keep.style : savedStyle(), avoid: keep ? keep.avoid : camsOn() ? state.settings.avoidCameras : 'off' } }).catch(() => null);
+      style: keep ? keep.style : savedStyle(), avoid: keep ? keep.avoid : camsOn() ? state.settings.avoidCameras : 'off',
+      roads: keep?.roads || [], around: keep ? aroundNow(keep) : null } }).catch(() => null);
     if (!r || r.error || !state.route || !r.traffic || r.traffic === 'none') return;
     const now = state.etaBase * (state.etaAdj || 1), next = r.summary.time;
     const sameWay = Math.abs(r.summary.length * (state.units === 'imperial' ? 1609.344 : 1000) - remaining) < Math.max(300, remaining * 0.03);
@@ -544,17 +545,20 @@ async function routeTo(dest, reason = 'new', at = null) {
   const busy = setTimeout(() => { toast(t('nav.finding_route'), 60000); $('destGo').disabled = true; }, 350);
   // Fastest / Less stops (bin/hu_route_style.py) and the cameras: the saved choice, or - rerouting - what the
   // route picked on the map was (route choices)
-  const keep = (reason === 'reroute' || reason === 'resume' || reason === 'first_fix') && state.routeChoice;
+  // (a voice command - "avoid tolls", "traffic ahead" - changed the route choice: kept the same way)
+  const keep = KEEP_CHOICE.includes(reason) && state.routeChoice;
   const style = keep ? state.routeChoice.style : savedStyle();
   const avoid = keep ? state.routeChoice.avoid : camsOn() ? state.settings.avoidCameras : 'off';
-  const r = await api('/api/route', { json: { from, to: dest.lnglat, heading: at?.heading ?? (state.speed > 3 ? state.heading : null), heading_tolerance: at?.heading != null ? 30 : null, style, quick: reason === 'reroute' || reason === 'first_fix', avoid } })
+  const r = await api('/api/route', { json: { from, to: dest.lnglat, heading: at?.heading ?? (state.speed > 3 ? state.heading : null), heading_tolerance: at?.heading != null ? 30 : null, style, quick: reason === 'reroute' || reason === 'first_fix', avoid,
+                                              roads: keep ? keep.roads || [] : [], around: keep ? aroundNow(keep) : null } })
     .catch(() => ({ error: 'route_failed' }));
   clearTimeout(busy); $('destGo').disabled = false;
   if (performance.now() - t0 > 350) hideToast();
   if (r.error) { toast(r.message || t('nav.no_route')); logEvent('route_fail', { reason, err: r.error }); return false; }
-  if (reason !== 'reroute' && reason !== 'resume' && reason !== 'first_fix') state.routeChoice = null;
+  if (!KEEP_CHOICE.includes(reason)) state.routeChoice = null;
   return beginRoute(r, dest, reason, t0);
 }
+const KEEP_CHOICE = ['reroute', 'resume', 'first_fix', 'voice', 'undo'];
 function beginRoute(r, dest, reason, t0) {
   state.route = { ...r, cum: cumulative(r.shape) };
   state.dest = dest; state.progress = 0; state.offCount = 0; state.wrongWay = 0; endSuspect('new_route'); state.spoken.clear(); state.prepIdx = null;
@@ -1008,6 +1012,123 @@ function prepareAhead(rt, idx) {
 
 // key lets the chosen voice pack use its own line (Settings > Driving > Voice); text is the plain wording
 function say(text, key = '', vars = {}) { if (state.settings?.voice) api('/api/say', { json: { text, key, vars } }).catch(() => {}); }
+
+// ------------------------------------------------------------------ voice commands (bin/hu_listen.py)
+// The mic button: tap, say it ("there's traffic ahead, avoid all major roads"), the map does it. The
+// bridge listens and turns the words into a command; here it's carried out. A route change happens at
+// once and says what it cost ("Avoiding major roads, 4 min longer"), with Undo on screen for UNDO_S
+// seconds (and "undo" said for UNDO_SAY_S). Roads to avoid and the stretch to go around stay with the
+// route (state.routeChoice): reroutes, the traffic check and a resumed route keep them; the stretch ahead
+// is let go after AROUND_KEEP. Questions are answered out loud (even with spoken directions off) and on screen.
+const AHEAD_FROM = 300, AHEAD_LEN = 3000, AHEAD_STEP = 200, AROUND_KEEP = 30 * 60e3, UNDO_S = 10, UNDO_SAY_S = 120;
+const VC_ERR = { no_model: 'nav.vc_no_model', downloading: 'nav.vc_downloading', no_mic: 'nav.vc_no_mic', nothing: 'nav.vc_nothing',
+                 mic: 'nav.vc_no_mic', engine: 'nav.vc_broken', failed: 'nav.vc_broken' };
+const ROAD_SAY = { major: 'nav.vc_avoid_major', highways: 'nav.vc_avoid_highways', tolls: 'nav.vc_avoid_tolls', unpaved: 'nav.vc_avoid_unpaved', ferries: 'nav.vc_avoid_ferries' };
+const MIC_ICON = '<svg class="icon" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>';
+function aroundNow(c) { return c?.around && Date.now() - c.around.at < AROUND_KEEP ? c.around.pts : null; }
+function paintMic() { $('micBtn')?.classList.toggle('on', !!state.listening); }
+async function micTap() {
+  if (state.listening) { api('/api/listen/stop', { json: {} }).catch(() => {}); return; }
+  if (state.settings?.language && state.settings.language !== 'en' && !state.vcLangSaid) { state.vcLangSaid = true; toast(t('nav.vc_english'), 4000); }
+  state.listening = true; paintMic();
+  const r = await api('/api/listen', { json: {} }).catch(() => ({ error: 'failed' }));
+  state.listening = false; paintMic();
+  if (r.error) { if (VC_ERR[r.error]) toast(t(VC_ERR[r.error]), 4500); return; }
+  return voiceDo(r.cmd);
+}
+function answer(text) { toast(text, 6500); api('/api/say', { json: { text, key: 'answer', answer: true } }).catch(() => {}); }
+async function voiceDo(cmd) {
+  if (!cmd) { answer(t('nav.vc_sorry')); return; }
+  logEvent('voice_do', { do: cmd.do, what: cmd.what || cmd.style || cmd.roads, ahead: cmd.ahead, navigating: !!state.route });
+  if (cmd.do === 'none') return;
+  if (cmd.do === 'ask') { answer(await voiceAnswer(cmd.what)); return; }
+  if (cmd.do === 'undo') return voiceUndo();
+  if (cmd.do === 'cancel') { if (!state.route) { answer(t('nav.vc_no_route')); return; } endRoute(false); answer(t('nav.vc_ended')); return; }
+  if (cmd.do === 'style' && !state.route) {            // no route going: the style for the next one (the Go sheet's button)
+    state.settings = { ...state.settings, routeStyle: cmd.style }; paintStyle();
+    saveSettings({ routeStyle: cmd.style }).then(s => { if (s) state.settings = s; }).catch(() => {});
+    answer(t('nav.vc_style', { name: t(STYLE_NAME[cmd.style]) })); return;
+  }
+  if (!state.route || !state.dest) { answer(t('nav.vc_no_route')); return; }
+  return voiceReroute(cmd);
+}
+// points on the route ahead to go around: from AHEAD_FROM (more at speed: room to turn off) to AHEAD_LEN
+function aheadPoints() {
+  const rt = state.route, total = rt.cum[rt.cum.length - 1], from = (state.along || 0) + Math.max(AHEAD_FROM, state.speed * 12);
+  const pts = [];
+  for (let a = from; a <= Math.min(from + AHEAD_LEN, total - 300); a += AHEAD_STEP) {
+    const q = routePointAt(a); pts.push([+q.p[0].toFixed(6), +q.p[1].toFixed(6), Math.round(q.bearing)]);
+  }
+  return pts;
+}
+async function voiceReroute(cmd) {
+  const was = state.routeChoice ? { ...state.routeChoice } : null;
+  const cur = state.routeChoice || { style: STYLES.includes(state.route.style) ? state.route.style : savedStyle(), avoid: camsOn() ? state.settings.avoidCameras : 'off' };
+  let roads = [...(cur.roads || [])], around = cur.around || null, style = cur.style;
+  const said = [];
+  if (cmd.do === 'avoid') {
+    roads = [...new Set([...roads, ...cmd.roads])];
+    cmd.roads.forEach(k => said.push(t(ROAD_SAY[k])));
+    if (cmd.ahead) {
+      const pts = aheadPoints();
+      if (!pts.length) { answer(t('nav.vc_ahead_short')); if (!cmd.roads.length) return; }
+      else { around = { pts, at: Date.now() }; said.push(t('nav.vc_around')); }
+    }
+  } else if (cmd.do === 'allow') {
+    roads = cmd.roads.length ? roads.filter(k => !cmd.roads.includes(k) && !(cmd.roads.includes('highways') && k === 'major')) : [];
+    if (!cmd.roads.length) around = null;
+    said.push(t('nav.vc_allow'));
+  } else if (cmd.do === 'style') { style = cmd.style; said.push(t('nav.vc_style', { name: t(STYLE_NAME[style]) })); }
+  else said.push(t('nav.vc_rerouted'));
+  const before = state.etaBase ? state.etaBase * (state.etaAdj || 1) : null;
+  state.routeChoice = { ...cur, style, roads, around };
+  const ok = await routeTo(state.dest, 'voice');
+  if (!ok || !state.route) { state.routeChoice = was; answer(t('nav.vc_failed')); return; }
+  const info = state.route.avoidRoads || {};
+  if (info.around_failed) { const i = said.indexOf(t('nav.vc_around')); if (i >= 0) said.splice(i, 1); said.push(t('nav.vc_no_way_around')); state.routeChoice.around = null; }
+  if (before != null) {
+    const min = Math.round((state.route.summary.time - before) / 60);
+    said.push(min > 0 ? t('nav.vc_longer', { min }) : min < 0 ? t('nav.vc_shorter', { min: -min }) : t('nav.vc_same_time'));
+  }
+  state.undo = { choice: was, until: Date.now() + UNDO_SAY_S * 1000 };
+  showUndo(said.join(', '));
+  answer(said.join(', '));
+  logEvent('voice_route', { roads, around: (around?.pts || []).length, around_failed: !!info.around_failed, major: info.major, style,
+                            extra: before != null ? Math.round(state.route.summary.time - before) : null });
+}
+function showUndo(text) {
+  $('undoText').textContent = text; $('undoBar').classList.remove('hidden');
+  clearTimeout(state.undoTimer); state.undoTimer = setTimeout(() => $('undoBar').classList.add('hidden'), UNDO_S * 1000);
+}
+async function voiceUndo() {
+  $('undoBar').classList.add('hidden'); clearTimeout(state.undoTimer);
+  const u = state.undo; state.undo = null;
+  if (!u || Date.now() > u.until || !state.route || !state.dest) { answer(t('nav.vc_nothing_undo')); return; }
+  state.routeChoice = u.choice;
+  if (await routeTo(state.dest, 'undo')) answer(t('nav.vc_undone'));
+}
+// the questions: from what the screen shows
+async function voiceAnswer(what) {
+  const rt = state.route;
+  if (what === 'road') {
+    const trail = state.trail.filter(f => Date.now() / 1000 - f[2] <= TRAIL_S);
+    const m = trail.length >= 4 ? await api('/api/match', { json: { trail } }).catch(() => null) : null;
+    let road = m?.ok ? m.road : null;
+    if (!road && rt) { const a = state.along || 0; const cur = [...rt.maneuvers].reverse().find(x => rt.cum[x.begin] <= a + 3); road = cur?.streets?.[0]; }
+    return road ? t('nav.vc_road', { road }) : t('nav.vc_road_unknown');
+  }
+  if (!rt) return t('nav.vc_no_route');
+  const total = rt.cum[rt.cum.length - 1], along = state.along || 0, remaining = Math.max(0, total - along);
+  const secs = (state.etaBase ?? rt.summary.time) * (state.etaAdj || 1);
+  const at = new Date(Date.now() + secs * 1000).toLocaleTimeString(langTag(), { hour: 'numeric', minute: '2-digit' });
+  if (what === 'arrive') return t('nav.vc_arrive', { at, time: fmtTime(secs) });
+  if (what === 'eta') return t('nav.vc_eta', { time: fmtTime(secs), at });
+  if (what === 'left_dist') return t('nav.vc_left', { dist: sayDist(remaining) });
+  const idx = rt.maneuvers.findIndex((m, k) => k > 0 && rt.cum[m.begin] > along + 3);
+  const next = rt.maneuvers[idx] || rt.maneuvers[rt.maneuvers.length - 1];
+  return t('nav.in_dist', { dist: sayDist(Math.max(0, rt.cum[next.begin] - along)), text: spoken(next) });
+}
+// --------------------------------------------------------------- end of voice commands
 
 // Bench-test driver: moves the car along the route at ~35 mph.
 function startSim() {
@@ -1687,6 +1808,8 @@ async function main() {
   $('viewBtn').onclick = toggleView;
   $('centerBtn').onclick = () => { state.follow = true; if (state.pos) camera(); else toast(gpsWaiting()); };
   $('endBtn').onclick = () => endRoute(false);
+  $('micBtn').innerHTML = MIC_ICON; $('micBtn').onclick = micTap; $('undoBtn').onclick = voiceUndo;
+  if (!PREVIEW && !SIM) api('/api/listen').then(l => { if (l?.on) $('micBtn').classList.remove('hidden'); }).catch(() => {});   // (LISTEN=0: no button)
   $('destCancel').onclick = () => $('destSheet').classList.add('hidden');
   $('routeStyle').onclick = toggleStyle;
   $('privacyBtn').onclick = togglePrivacy;

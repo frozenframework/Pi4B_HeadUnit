@@ -458,7 +458,12 @@ def route_request(body):
             "language": LANGS.get(settings().get("language"), {}).get("valhalla") or "en-US",
             "directions_options": {"units": units},
             # traffic (bin/hu_traffic.py): "now" makes Valhalla use the speeds in traffic.tar - live, else predicted
-            **({"date_time": {"type": 0}} if traffic_on() else {})}
+            **({"date_time": {"type": 0}} if traffic_on() else {}),
+            # roads the driver asked to keep off, and the stretch ahead to go around (voice commands: bin/hu_route_avoid.py)
+            **({"costing_options": {"auto": hu_route_avoid.costing(roads)}} if (roads := hu_route_avoid.clean(body.get("roads"))) else {}),
+            **({"exclude_locations": around} if (around := hu_route_avoid.around_locations(body.get("around"))) else {})}
+
+import hu_route_avoid
 
 def route_payload(trip, shape, units, style, info, cams):
     """What the map needs to drive a route: the line, the turns, time and distance."""
@@ -503,9 +508,12 @@ def do_route(body):
     style = body.get("style") or settings().get("routeStyle", "fastest")
     if not (style in ("manual", "scenic") and req["costing"] == "auto"): style = "fastest"
     calls = [0]
+    roads = hu_route_avoid.clean(body.get("roads"))
     def route_fn(r):
         calls[0] += 1
-        if style == "manual":
+        if style == "fastest" and "major" in roads and req["costing"] == "auto":
+            t, i = hu_route_avoid.plan_major(actor, r, quick=bool(body.get("quick")) or calls[0] > 1)
+        elif style == "manual":
             import hu_route_style                         # (a second try around cameras: the quick way)
             t, i = hu_route_style.plan(actor, r, quick=bool(body.get("quick")) or calls[0] > 1, hills=hills_preset())
         elif style == "scenic":
@@ -517,12 +525,20 @@ def do_route(body):
         return t, decode_polyline6(t["legs"][0]["shape"]), i
     # privacy (bin/hu_cameras.py): around the known license-plate cameras - Flock's, or all of them
     avoid = body["avoid"] if "avoid" in body else settings().get("avoidCameras", "off")
-    cams = None
-    if avoid in ("flock", "all"):
-        trip, shape, info, cams = hu_cameras.avoid(route_fn, req, CAMERAS, avoid)
-    else:
-        trip, shape, info = route_fn(req)
+    def plan(r):
+        if avoid in ("flock", "all"): return hu_cameras.avoid(route_fn, r, CAMERAS, avoid)
+        return (*route_fn(r), None)
+    around_failed = False
+    try:
+        trip, shape, info, cams = plan(req)
+    except Exception:
+        if "exclude_locations" not in req: raise
+        # no way around the stretch ahead (the only road there): the route as it is, and the map says so
+        around_failed = True; trip, shape, info, cams = plan({k: v for k, v in req.items() if k != "exclude_locations"})
     out = route_payload(trip, shape, units, style, info, cams)
+    if roads or "exclude_locations" in req:
+        out["avoidRoads"] = {"roads": roads, "around": len(req.get("exclude_locations") or []), "around_failed": around_failed,
+                             **({"major": info.get("major")} if isinstance(info, dict) and "major" in info else {})}
     out["traffic"] = traffic_label() if "date_time" in req else None
     if body.get("drive", True): TRAFFIC.set_route(shape, trip["summary"]["time"])     # (live speeds asked for along it)
     else: _traffic_check["last"] = (shape, trip["summary"]["time"])           # (the map's traffic check: used if it switches)
@@ -751,7 +767,8 @@ async def route(request):
         out = await asyncio.get_running_loop().run_in_executor(None, one_at_a_time(do_route), body)
     except Exception as e:
         out = {"error": "route_failed", "message": str(e)[:300]}
-    usage("route", ms=int((time.time() - t0) * 1000), ok="error" not in out, style=out.get("style"),
+    usage("route", ms=int((time.time() - t0) * 1000), ok="error" not in out, style=out.get("style"), roads=(out.get("avoidRoads") or {}).get("roads") or None,
+          around=(out.get("avoidRoads") or {}).get("around") or None, around_failed=(out.get("avoidRoads") or {}).get("around_failed") or None,
           stops=(out.get("styleInfo") or {}).get("stops"), cams=(out.get("cameras") or {}).get("passed"),
           avoided=(out.get("cameras") or {}).get("avoided"), traffic=out.get("traffic"))
     return web.json_response(out)
@@ -1196,14 +1213,15 @@ from hu_voice import Voices
 voices = Voices(APP_DIR.parent / "voices", DATA_DIR / "voices")
 
 async def say(request):
-    """{text, key?, vars?, pack?}: key = greet | route_started | rerouting | arrived | in_dist | turn | sample.
-    pack (Settings' Play sample) speaks that pack even with voice directions off."""
+    """{text, key?, vars?, pack?, answer?}: key = greet | route_started | rerouting | arrived | in_dist | turn | sample.
+    pack (Settings' Play sample) speaks that pack even with voice directions off; so does answer (the reply
+    to a voice command - it was asked for)."""
     body = await request.json()
     s = settings(); key = str(body.get("key", ""))[:30]
     text = str(body.get("text", ""))[:300]
     vars = {k: str(v)[:200] for k, v in (body.get("vars") or {}).items() if isinstance(k, str)}
     pack = str(body.get("pack") or s.get("voicePack", "standard"))
-    if not body.get("pack") and not s.get("voice", True):
+    if not body.get("pack") and not body.get("answer") and not s.get("voice", True):
         return web.json_response({"ok": False})
     if key == "greet":                                       # once per start, only if the pack has a greeting
         if voices.greeted: return web.json_response({"ok": False})
@@ -1211,6 +1229,83 @@ async def say(request):
     lang = s.get("language", "en")
     asyncio.create_task(voices.say(pack, key, text, vars, lang, voice_for(lang)))
     return web.json_response({"ok": True})
+
+# ---------------------------------------------------------------- voice commands (bin/hu_listen.py)
+import hu_listen
+LISTEN = C("LISTEN", "1") == "1"
+listener = hu_listen.Listener(DATA_DIR / "listen", engine=C("LISTEN_ENGINE", "commands"), max_s=float(C("LISTEN_MAX_S", "8")))
+_listen_dl = {"task": None, "error": ""}
+
+def listen_mic():
+    """The microphone to listen with: the one Settings > Sound uses (never a monitor or dummy), or None."""
+    if not AUDIO_ROUTE: return ""                         # (PipeWire's default source)
+    mics, cur = router.microphones()
+    names = [m["name"] for m in mics]
+    return cur if cur in names else (names[0] if names else None)
+
+async def listen_api(request):
+    """GET: {on, state: ready|downloading|missing, engine}. POST: listen for one command -> {text, cmd} or
+    {error}. POST /api/listen/stop: stop listening now (the button tapped again)."""
+    loop = asyncio.get_running_loop()
+    if request.method == "GET":
+        return web.json_response({"on": LISTEN, "state": listener.state(), "engine": listener.engine_name, "error": _listen_dl["error"]})
+    if request.match_info.get("what") == "stop":
+        listener.stop(); return web.json_response({"ok": True})
+    if not LISTEN: return web.json_response({"error": "off"})
+    if listener.state() != "ready":
+        start_listen_download(); return web.json_response({"error": "downloading" if listener.downloading else "no_model"})
+    try: mic = await loop.run_in_executor(None, listen_mic)
+    except Exception: mic = ""
+    if mic is None: return web.json_response({"error": "no_mic"})
+    async def cue(wav):
+        p = await asyncio.create_subprocess_exec(*voices.play_cmd, stdin=asyncio.subprocess.PIPE,
+                                                 stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+        await p.communicate(wav)
+    if voices.on_speak_start:                             # music / CarPlay audio dips while it listens
+        try: voices.on_speak_start()
+        except Exception: pass
+    try:
+        try: await loop.run_in_executor(None, listener.engine.prepare)   # (the model, before the beep: the first time ~1-2 s)
+        except Exception as e: log.warning("speech model: %s", e)
+        try: await cue(hu_listen.tone(880, rise=True))
+        except Exception: pass
+        out = await loop.run_in_executor(None, listener.listen, mic or None)
+        if "error" not in out:
+            try: await cue(hu_listen.tone(660, ms=90))
+            except Exception: pass
+    finally:
+        if voices.on_speak_end:
+            try: voices.on_speak_end()
+            except Exception: pass
+    cmd = out.get("cmd") or {}
+    # (the words go in the log only with the commands engine: then they can only be command phrases)
+    usage("voice_cmd", ok=bool(out.get("cmd")), do=cmd.get("do"), what=cmd.get("what") or cmd.get("style") or cmd.get("roads"),
+          ahead=cmd.get("ahead"), ms=out.get("ms"), err=out.get("error"), heard=out.get("text") if listener.engine_name == "commands" else None)
+    return web.json_response(out)
+
+def start_listen_download():
+    t = _listen_dl["task"]
+    if not LISTEN or listener.state() == "ready" or (t and not t.done()): return
+    async def run():
+        listener.downloading = True
+        try:
+            await asyncio.get_running_loop().run_in_executor(None, lambda: hu_listen.download(DATA_DIR / "listen", url=C("LISTEN_MODEL_URL", "") or None))
+            _listen_dl["error"] = ""; usage("listen_model", ok=True); log.info("speech model ready")
+        except Exception as e:
+            _listen_dl["error"] = str(e)[:120]; log.info("speech model download: %s", e)
+        finally:
+            listener.downloading = False
+    _listen_dl["task"] = asyncio.create_task(run())
+
+async def listen_watch():
+    """The speech model, fetched once whenever there's internet (checked every 10 minutes); the model let go
+    after 10 minutes unused (it takes ~150 MB)."""
+    await asyncio.sleep(90)
+    while True:
+        try:
+            start_listen_download(); listener.idle()
+        except Exception as e: log.warning("voice commands: %s", e)
+        await asyncio.sleep(600 if listener.state() != "ready" else 60)
 
 async def say_prepare(request):
     """{items: [{key, text, vars}]}: the next turns' prompts, spoken ahead of time into the cache (bin/hu_voice.py),
@@ -2151,6 +2246,7 @@ async def on_start(app):
     app["daynight"] = asyncio.create_task(day_night_watch())
     app["traffic"] = asyncio.create_task(traffic_watch())
     app["voices"] = asyncio.create_task(voice_watch())
+    app["listen"] = asyncio.create_task(listen_watch())
     app["parked"] = asyncio.create_task(parked_watch())
     app["contacts"] = asyncio.create_task(contacts_watch())
     app["bt_speaker"] = asyncio.create_task(bt_speaker_watch())
@@ -2265,6 +2361,8 @@ def make_app():
     app.router.add_route("*", "/api/radio/{action}", radio_api)
     app.router.add_post("/api/say", say)
     app.router.add_post("/api/say/prepare", say_prepare)
+    app.router.add_route("*", "/api/listen", listen_api)
+    app.router.add_post("/api/listen/{what}", listen_api)
     app.router.add_route("*", "/api/settings", settings_api)
     app.router.add_route("*", "/api/favorites", favorites_api)
     app.router.add_route("*", "/api/places", places_api)

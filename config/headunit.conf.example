@@ -70,6 +70,12 @@ HUDIY_ORDER=""
 # Voice prompts lower the music / CarPlay audio while they speak (through Hudiy's audio focus). 0 = off.
 DUCK_AUDIO=1
 
+# Voice commands (the mic button on the map; bin/hu_listen.py). 0 = no button. LISTEN_ENGINE: commands (only
+# the command phrases: fast and accurate) or free (any wording, less accurate). LISTEN_MAX_S: the longest it listens.
+LISTEN=1
+LISTEN_ENGINE=commands
+LISTEN_MAX_S=8
+
 # USB GPS receivers are found by themselves (VK-162, Adafruit Ultimate GPS USB, BU-353 and anything
 # named GPS). Another one the map doesn't pick up: its USB id from lsusb, e.g. GPS_USB=1234:abcd
 GPS_USB=""

@@ -42,6 +42,9 @@
   <button id="endBtn" data-log="nav_end" data-i18n="nav.end">End route</button>
 </section>
 
+<!-- after a voice command changed the route: what it did, and Undo (nav.js voice commands) -->
+<div id="undoBar" class="panel hidden"><span id="undoText"></span><button id="undoBtn" class="primary" data-log="voice_undo" data-i18n="nav.vc_undo">Undo</button></div>
+
 <!-- speed + street (bottom left when not navigating) -->
 <div id="gpsChip" class="panel hidden"></div>
 <div id="speedo" class="panel"><span id="speed">--</span><small id="speedUnit">mph</small></div>
@@ -51,6 +54,7 @@
 <div id="contactsChip" class="panel hidden"><div class="ctext"></div><div class="cbarw"><div class="cbar"></div></div></div>
 <button id="viewBtn" data-log="map_view" aria-label="Change view" data-i18n-aria="nav.view"></button>
 <nav id="fabs">
+  <button id="micBtn" class="hidden" data-log="voice_btn" aria-label="Voice command" data-i18n-aria="nav.vc_btn"></button>
   <button id="searchBtn" data-log="open_search" aria-label="Search" data-i18n-aria="nav.search"></button>
   <button id="favBtn" data-log="open_favorites" aria-label="Places" data-i18n-aria="nav.places"></button>
   <button id="centerBtn" data-log="recenter" aria-label="Recenter" data-i18n-aria="nav.recenter"></button>

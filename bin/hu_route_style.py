@@ -21,6 +21,7 @@ How "manual" picks a route:
 Without height data in the map (older maps) the hills are simply not counted.
 """
 import json, math
+import hu_route_avoid as A                      # (roads the driver asked to avoid stay avoided)
 
 MANUAL_COSTING = {"maneuver_penalty": 30, "use_highways": 1.0, "use_living_streets": 0.0, "service_penalty": 60}
 WEIGHTS = {"signal": 25, "stop": 20, "left": 14, "right": 8, "uturn": 30}     # seconds each, on top of the drive time
@@ -179,8 +180,7 @@ def candidates(actor, req, quick=False, hills=None):
     "fastest", "alt" (Valhalla's alternatives to it), "manual" (asked for with fewer turns, highways) or
     "hills" (asked for again with the worst hill starts left out)."""
     def ask(costing_options, alternates, extra=None):
-        r = json.loads(actor.route(json.dumps({**req, **(extra or {}), "costing_options": {"auto": costing_options} if costing_options else {},
-                                                "alternates": alternates})))
+        r = json.loads(actor.route(json.dumps(A.merge(req, costing_options, (extra or {}).get("exclude_locations"), alternates=alternates))))
         return [r["trip"]] + [a["trip"] for a in r.get("alternates", [])]
     seen, out = set(), []
     def add(trips):

@@ -367,6 +367,38 @@ direction, made sparse beside the routing data in `/var/lib/headunit/traffic`), 
   `python3 tools/push-traffic.py traffic-seed.json --host miata-headunit.local` (or copy traffic-seed.json to
   the top of a USB stick and plug it in). Only per-road, per-hour speeds leave your computer.
 
+### Voice commands (all vehicles)
+The **mic button** at the top of the map's right-hand buttons: tap it, wait for the beep, say it. It stops by
+itself when you stop talking (tap again to stop sooner). Music and CarPlay audio dip while it listens.
+
+| Say | It does |
+|---|---|
+| "There's traffic ahead, avoid all major roads" | a new route around the next ~2 miles of this one, off the big roads |
+| "Traffic ahead" / "There's a wreck ahead" / "Find another way" | a new route around the next ~2 miles |
+| "Avoid major roads" / "highways" / "tolls" / "dirt roads" / "ferries" | keeps off them for the rest of this trip (reroutes too) |
+| "Stop avoiding highways" / "Use all roads" | takes them off the list (all of them: back to normal) |
+| "Switch to scenic" / "Less stops" / "Fastest route" | the route style, now (no route going: for the next one) |
+| "Reroute" / "Cancel the route" / "Undo" | Undo puts the route back as it was before the last command |
+| "How long until I get there?" / "What time will I get there?" / "How far is it?" | said out loud and shown |
+| "What's my next turn?" / "What road is this?" | the same |
+
+After a route change it says what it did and what it costs ("Avoiding major roads, 4 min longer"), with
+**Undo** on screen for 10 seconds (saying "undo" works for 2 minutes). *Highways* are freeways and divided
+highways; *major roads* are those plus the other big through roads (US and state highways): the head unit
+compares a few ways there and takes the one with the least of them, at most 60 % longer
+(`bin/hu_route_avoid.py`). When there's no other way around the road ahead, it says so and keeps the route.
+
+- **Offline**: recognition runs on the Pi (Vosk, `bin/hu_listen.py`). Its English model (~40 MB) is downloaded
+  once on Wi-Fi into `/var/lib/headunit/listen` and kept across updates. Commands are in English whatever the
+  screen language; the answers are in the screen language.
+- **Accurate**: by default it only listens for the command phrases (`LISTEN_ENGINE=commands`), so it can't
+  mistake a word for one it doesn't know. `LISTEN_ENGINE=free` hears any wording (less accurate with the small
+  model; the place a bigger engine can go later).
+- **Private**: it only listens while the button is lit. The sound goes straight from the microphone into the
+  recognizer and is never kept; the usage log keeps the command (and, with the command list, the words).
+- **Microphone**: the one picked in Settings → Sound → Microphone, the same one CarPlay / Android Auto use.
+  `LISTEN=0` in headunit.conf hides the button.
+
 ### Backup camera (Frontier)
 Factory Nissan camera → Axxess AXBUCS-NI326V (powers the camera with 6 V) → RCA → USB capture stick
 (UTV007/STK1160) → Hudiy's reverse-camera view. When reverse is selected, `hu-power` tells Hudiy to show
@@ -513,5 +545,6 @@ Skin colors live in `tools/themes.json`.
 
 ## Credits and licenses
 Map data © OpenStreetMap contributors (ODbL), tiles via Protomaps. Routing: Valhalla (MIT).
+Voice commands: Vosk and its small English model (Apache-2.0).
 Map rendering: MapLibre GL JS (BSD-3). Fonts: Rajdhani, Barlow Condensed, Saira Condensed, Exo 2,
 Orbitron (SIL OFL). Hudiy is a separate commercial product (wiboma).

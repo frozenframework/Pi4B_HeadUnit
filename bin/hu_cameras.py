@@ -174,7 +174,8 @@ def avoid(route_fn, req, cams, which="flock", max_extra=MAX_EXTRA, rounds=ROUNDS
         if not new: break
         excluded += new
         try:
-            t2, s2, x2 = route_fn({**req, "exclude_locations": [{"lon": c[0], "lat": c[1], "radius": EXCLUDE_RADIUS_M} for c in excluded]})
+            t2, s2, x2 = route_fn({**req, "exclude_locations": list(req.get("exclude_locations") or []) +     # (kept: what the driver asked to go around)
+                                   [{"lon": c[0], "lat": c[1], "radius": EXCLUDE_RADIUS_M} for c in excluded]})
         except Exception:                                 # no way around these (an island, a single road in): keep the best so far
             break
         hits, stuck2 = cams.on_route(s2, which, ends)
