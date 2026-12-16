@@ -9,7 +9,7 @@ sys.path.insert(0, str(ROOT / "bin"))
 import hu_match as M
 nav = (ROOT / "apps/nav/nav.js").read_text(); br = (ROOT / "bin/hu-bridge.py").read_text()
 chk = nav[nav.index("async function rerouteCheck"):nav.index("function guide() {")]
-assert "api('/api/match'" in chk and "dm < DRIFT_OK" in chk and "routeTo(state.dest, 'reroute', m?.ok ? { from: m.pos, heading: m.heading } : null)" in chk
+assert "api('/api/match'" in chk and "dm < L.drift" in chk and "routeTo(state.dest, 'reroute', m?.ok ? { from: m.pos, heading: m.heading } : null)" in chk
 assert "Date.now() - state.saidReroute > 60000" in chk and 'add_post("/api/match", match)' in br and "heading_tolerance" in br
 assert "state.trail.push(" in nav and "lat" not in br[br.index("def do_match"):br.index("async def route_options")].split("usage(")[1].split(")")[0]
 assert M.request([[0, 0, 1, 40]] * 5)["trace_options"]["search_radius"] <= 100, "Valhalla's limit (else: out of bounds)"

@@ -82,7 +82,10 @@ steps as here, for that vehicle and kind of card).
    - GPS (Adafruit Ultimate GPS): a **CR1220 coin cell** in its holder keeps its clock and satellite data
      while parked, so it finds itself in seconds and sets the Pi's clock right at the start; mounted inside
      the dash, an **external active antenna** (Adafruit 960 + the 851 SMA-to-u.FL adapter) on top of the
-     dash makes the position far steadier
+     dash makes the position far steadier. The receiver reports the antenna, and with it (and a good fix) the
+     map believes the GPS sooner: leaving the highway for the frontage road shows on the next fix or two
+     instead of the arrow staying on the highway, and the reroute starts from the right road. WAAS
+     corrections are turned on too (`SBAS_OFF=1` in headunit.conf to leave them off)
    - Frontier: teach it the steering-wheel buttons (*Steering-wheel controls* in section 3); the backup
      camera needs nothing - it shows in reverse with the key on
 6. **Miata / F-250 before the CarPiHAT is fitted.** Their cards are set up for it (tier 3), and the head unit

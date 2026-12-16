@@ -12,7 +12,7 @@ print("1) the guide asks offRoute() once per fix; the map skips the fixes fixGoo
 if not shutil.which("node"):
     print("2) skipped (needs node)"); print("reroute / gps: all tests passed"); sys.exit(0)
 grab = lambda pat: re.search(pat, nav, re.S).group(1)
-js = grab(r"(const R = .*?\nfunction bearing\(.*?\n}\n)") + grab(r"(function angleDiff\(.*?\n)") + grab(r"(function offLimits\(\) \{.*?\n\}\n)") + grab(r"(function offRoute\(.*?\n}\n)") \
+js = grab(r"(const R = .*?\nfunction bearing\(.*?\n}\n)") + grab(r"(function angleDiff\(.*?\n)") + grab(r"(function offLimits\(\) \{.*?\nfunction gpsPrecise\(.*?\n\}\n)") + grab(r"(function offRoute\(.*?\n}\n)") \
    + grab(r"(const POOR_FIX = .*?\nfunction fixGood\(.*?\n}\n)") + r"""
 let clock = 0; const performance = { now: () => clock };
 const logged = []; const logEvent = (e, f) => logged.push([e, f]);
@@ -74,7 +74,7 @@ console.log(JSON.stringify(out));
 # 4) the GPS's own accuracy: a poor fix (under the dash) needs to be further out to count; the arrow on the route line
 if shutil.which("node"):
     js4 = grab(r"(const R = .*?\nfunction bearing\(.*?\n}\n)") + grab(r"(function projectOnSeg\(.*?\n}\n)") + grab(r"(function angleDiff\(.*?\n)") \
-        + grab(r"(function offLimits\(\) \{.*?\n\}\n)") + grab(r"(function offRoute\(.*?\n}\n)") + grab(r"(function onRouteLine\(.*?\n}\n)") + r"""
+        + grab(r"(function offLimits\(\) \{.*?\nfunction gpsPrecise\(.*?\n\}\n)") + grab(r"(function offRoute\(.*?\n}\n)") + grab(r"(function onRouteLine\(.*?\n}\n)") + r"""
 const state = { speed: 25, heading: 0, offCount: 0, wrongWay: 0, gps: { eph: 8 }, progress: 0, gpsSuspect: null,
   route: { shape: [[-95.45, 30.30], [-95.45, 30.31]], cum: [0, 1112] } };
 const run = (d, n) => { state.offCount = 0; let r = null; for (let i = 0; i < n && !r; i++) r = offRoute(d, 0); return r; };
@@ -88,7 +88,7 @@ state.heading = 180; out.wrongDir = onRouteLine([-95.4497, 30.305])[0] !== -95.4
 console.log(JSON.stringify(out));
 """
     o = json.loads(subprocess.run(["node", "-e", js4], capture_output=True, text=True, check=True).stdout)
-    assert o["good"] and not o["poor50"] and o["poor80"] and o["poorFar"] and o["lim"] == {"off": 75, "far": 125, "turn": 50}, o
+    assert o["good"] and not o["poor50"] and o["poor80"] and o["poorFar"] and o["lim"] == {"precise": False, "off": 75, "far": 125, "turn": 50, "snap": 60, "drift": 25, "need": 3}, o
     assert o["snapped"] and o["leftAlone"] and o["wrongDir"], o
     print("4) a GPS that says it's 50 m unsure needs 75 m to count as off the route; the arrow drawn on the route line when close and going its way")
 # 5) a route picked before the first fix (planned from the last parked spot): at the first good fix, a new one
@@ -96,7 +96,7 @@ console.log(JSON.stringify(out));
 assert "firstFixRoute([f.lon, f.lat]);" in nav and "state.routeGuess = !gpsStart.logged" in nav
 if shutil.which("node"):
     js5 = grab(r"(const R = .*?\nfunction bearing\(.*?\n}\n)") + grab(r"(function projectOnSeg\(.*?\n}\n)") + grab(r"(function distToRoute\(.*?\n}\n)") \
-        + grab(r"(function offLimits\(\) \{.*?\n\}\n)") + grab(r"(function firstFixRoute\(.*?\n}\n)") + r"""
+        + grab(r"(function offLimits\(\) \{.*?\nfunction gpsPrecise\(.*?\n\}\n)") + grab(r"(function firstFixRoute\(.*?\n}\n)") + r"""
 const logs = [], routed = []; const logEvent = (e, f) => logs.push([e, f]);
 const routeTo = (d, why) => { routed.push(why); return Promise.resolve(true); };
 const state = { gps: { eph: 20 }, progress: 0, rerouting: false, dest: { lnglat: [-95.45, 30.4] },
@@ -111,4 +111,49 @@ console.log(JSON.stringify(out));
     assert o["routed"] == ["first_fix"] and o["log"][0] == "route_from_fix" and 700 < o["log"][1]["d"] < 900, o
     assert o["kept"] == 1 and o["once"] == 1, o
     print("5) a route planned before the first fix is planned again from the first good fix if the car isn't on it (once)")
+# 6) a precise GPS (an external antenna): off the highway onto the frontage road ~35 m away is seen on the 2nd fix
+#    and the arrow goes there; the same with an unsure GPS stays on the route line (it may be drift)
+if shutil.which("node"):
+    js6 = grab(r"(const R = .*?\nfunction bearing\(.*?\n}\n)") + grab(r"(function projectOnSeg\(.*?\n}\n)") + grab(r"(function angleDiff\(.*?\n)") \
+        + grab(r"(function offLimits\(\) \{.*?\nfunction gpsPrecise\(.*?\n\}\n)") + grab(r"(function offRoute\(.*?\n}\n)") + grab(r"(function onRouteLine\(.*?\n}\n)") \
+        + grab(r"(function distToRoute\(.*?\n}\n)") + grab(r"(const TRAIL_S = .*?\n)") + grab(r"(function rerouteGap\(.*?\n}\n)") + grab(r"(async function rerouteCheck\(.*?\n}\n)") + r"""
+const SUSPECT_SPEED = 8; let now = 1e6; Date.now = () => now;
+const logs = [], routed = []; const logEvent = (e, f) => logs.push([e, f]); const toast = () => {}, say = () => {}, t = (k) => k;
+let match = null, suspect = 0; const api = async (u, o) => { matchAsked.push(o.json.trail.length); return match; }; const matchAsked = [];
+const startSuspect = () => { suspect++; };
+const routeTo = async (d, why, at) => { routed.push([why, at]); return true; };
+const ext = { eph: 6, used: 10, snr: 34, antenna: 'external' }, inside = { eph: 12, used: 7, snr: 24, antenna: 'internal' };
+const state = { speed: 29, heading: 0, offCount: 0, wrongWay: 0, gps: ext, progress: 0, gpsSuspect: null, rerouting: false, reroutes: [], lastReroute: 0,
+  saidReroute: 0, driftUntil: 0, dest: { lnglat: [-95.45, 30.4] }, route: { shape: [[-95.45, 30.30], [-95.45, 30.31]], cum: [0, 1112] },
+  trail: [] };
+const fresh = () => { state.trail = Array.from({ length: 20 }, (_, i) => [-95.45, 30.30 + i * 0.0003, now / 1000 - 19 + i, 6]); };   // (the last 20 s of fixes)
+fresh();
+const frontage = [-95.45 + 35 / (111195 * Math.cos(30.305 * Math.PI / 180)), 30.305];   // 35 m east, the same direction
+const run = (d, n) => { state.offCount = 0; let r = null, i = 0; for (; i < n && !r; i++) r = offRoute(d, 0); return r ? i : null; };
+(async () => {
+  const out = { precise: run(35, 5), preciseSnap: onRouteLine(frontage)[0] !== -95.45, lim: offLimits() };
+  state.gps = inside; out.inside = run(35, 5); out.insideSnap = onRouteLine(frontage)[0] === -95.45;
+  state.gps = { ...ext, antenna: 'external (shorted?)' }; out.shorted = offLimits().precise;
+  state.gps = { eph: 6, used: 10, snr: 36 }; out.ubloxStrong = offLimits().precise;
+  state.gps = { ...ext, eph: 25 }; out.unsure = offLimits().precise;
+  // rerouting: map matching on the frontage road -> a new route; matching says no path but the fix is by a road -> still rerouted
+  state.gps = ext; match = { ok: true, pos: frontage, heading: 0, off_m: 2 }; await rerouteCheck({ d: 35, precise: true });
+  out.r1 = routed.length; out.trail = matchAsked[0];
+  match = { ok: false, why: 'no_path', road_m: 4 }; now += 60000; fresh(); await rerouteCheck({ d: 35, precise: true }); out.r2 = routed.length; out.s2 = suspect;
+  state.gps = inside; now += 60000; fresh(); await rerouteCheck({ d: 60 }); out.r3 = routed.length; out.s3 = suspect; out.trail3 = matchAsked[2];
+  match = { ok: true, pos: [-95.45004, 30.305], heading: 0, off_m: 30 }; state.gps = ext; now += 60000; fresh(); await rerouteCheck({ d: 30, precise: true });
+  out.skip = logs[logs.length - 1];
+  console.log(JSON.stringify(out));
+})();
+"""
+    o = json.loads(subprocess.run(["node", "-e", js6], capture_output=True, text=True, check=True).stdout)
+    assert o["precise"] == 2 and o["preciseSnap"] and o["inside"] is None and o["insideSnap"], o
+    assert o["lim"] == {"precise": True, "off": 25, "far": 50, "turn": 12, "snap": 12, "drift": 12, "need": 2}, o["lim"]
+    assert not o["shorted"] and o["ubloxStrong"] and not o["unsure"], o
+    assert o["r1"] == 1 and o["trail"] == 9, "matched on the last 8 s: the frontage road -> rerouted"
+    assert o["r2"] == 2 and o["s2"] == 0, "no path, but the precise fix is 4 m from a road: rerouted, not held on the route"
+    assert o["r3"] == 2 and o["s3"] == 1 and o["trail3"] == 20, ("an unsure GPS: held on the route as before", o)
+    assert o["skip"][0] == "reroute_skip" and o["skip"][1]["precise"], "matched back on the route: drift, as before"
+    print("6) a precise GPS (external antenna): the frontage road 35 m from the highway on the 2nd fix, the arrow there, map matching on the last 8 s,"
+          " a fix by a road not held on the route; an unsure GPS as before")
 print("reroute / gps: all tests passed")

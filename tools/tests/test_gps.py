@@ -124,11 +124,11 @@ class FakeReceiver:
             data = bytes.fromhex(cmd.split("=", 1)[1]); self.sent.append(data); c.sendall(self.reply); c.close()
             if not self.reply.startswith(b"OK"): continue
             for line in self.answer(data): self.client.sendall(line.encode() + b"\r\n")
-def run_setup(device, answer, systems=None, vid="10c4", last=None, **kw):
+def run_setup(device, answer, systems=None, vid="10c4", last=None, extra_conf="", **kw):
     rx = FakeReceiver(device, answer, **kw)
     tty = T / f"tty{rx.port}"; usb = tty / "usbdev"; (usb / "port").mkdir(parents=True); (usb / "idVendor").write_text(vid + "\n")
     (tty / "ttyUSB0").mkdir(); (tty / "ttyUSB0" / "device").symlink_to(usb / "port")
-    conf = T / f"c{rx.port}.conf"; conf.write_text(f'GPS_SYSTEMS="{systems}"\n' if systems else "")
+    conf = T / f"c{rx.port}.conf"; conf.write_text((f'GPS_SYSTEMS="{systems}"\n' if systems else "") + extra_conf)
     out = T / f"r{rx.port}.json"
     env = {**os.environ, "HU_GPSD": f"127.0.0.1:{rx.port}", "GPSD_SOCKET": rx.ctl, "HU_GPS_SETUP_FILE": str(out),
            "HU_SYS_CLASS_TTY": str(tty), "HU_CONF": str(conf), "HU_GPS_IDENTIFY_S": "3", "HU_GPS_ACK_S": "1.5", "HU_GPS_SKY_S": "3",
@@ -146,6 +146,7 @@ def pmtk_ack(supported, mode="1,0,0", ant=None):
         assert f"{cs:02X}" == body[-2:], body
         if body.startswith("$PMTK355*"): return [f"$PMTK001,355,3,{st['mode']},0,0*00"]
         if body.startswith("$PGCMD,33,1*"): return [f"$PGTOP,11,{ant}*00"] if ant else []
+        if body.startswith(("$PMTK313,1*", "$PMTK301,2*")): return [f"$PMTK001,{body[5:8]},3*00"]      # SBAS / WAAS on
         assert body.startswith("$PMTK353,"), body
         args = body[9:-3].split(",")
         ok = [int(a) for a in args[:3]] <= supported
@@ -157,6 +158,9 @@ MTK = {"class": "DEVICE", "path": "/dev/ttyUSB0", "driver": "MTK-3301", "subtype
 r, sent = run_setup(MTK, pmtk_ack([1, 1, 1]))
 assert s353(sent) == [b"$PMTK353,1,1,1,0,0*2A\r\n"] and r["ok"] and r["systems"] == ["GPS", "GLONASS", "Galileo"] and r["chip"] == "mtk", (r, sent)
 assert r["how"] == "set" and "antenna" not in r
+assert [x[:9] for x in sent if x[:5] == b"$PMTK" and x[5:8] in (b"313", b"301")] == [b"$PMTK313,", b"$PMTK301,"] and r["sbas"] == "on", (r, sent)
+r2, sent2 = run_setup(MTK, pmtk_ack([1, 1, 1], mode="1,1,1"), extra_conf="SBAS_OFF=1\n")
+assert not any(x[5:8] in (b"313", b"301") for x in sent2) and "sbas" not in r2, "SBAS_OFF=1: left as it is"
 last = T / "kept.json"
 r, sent = run_setup(MTK, pmtk_ack([1, 1, 0]), last=last)          # a chip without Galileo: GPS + GLONASS
 assert [x[:18] for x in s353(sent)] == [b"$PMTK353,1,1,1,0,0", b"$PMTK353,1,1,0,0,0"] and r["systems"] == ["GPS", "GLONASS"], (r, sent)

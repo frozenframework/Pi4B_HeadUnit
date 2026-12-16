@@ -24,7 +24,12 @@ satellite systems restarts its receiver. So it's first asked what it's set to ($
 only sent when that differs from what's wanted - and from what it was left at last time (a receiver
 that can't do Galileo answers without it every time: asking again at every start would only restart it).
 Then its antenna report is turned on ($PGCMD,33,1 -> $PGTOP,11,n: 2 its own, 3 an external antenna plugged
-into its u.FL socket, 1 that antenna's wire shorted) and saved as "antenna" for the diagnostics.
+into its u.FL socket, 1 that antenna's wire shorted) and saved as "antenna" for the diagnostics - and for the
+map, which believes a precise fix sooner with an external antenna (apps/nav/nav.js gpsPrecise).
+And SBAS is turned on ($PMTK313,1: look for the correction satellites; $PMTK301,2: use them - WAAS over
+North America): corrections for the satellites' clock and orbit errors and the ionosphere, ~2-3 m instead of
+~3-5 m with a clear view of the sky (the external antenna). Saved with its battery; no restart. SBAS_OFF=1 in
+headunit.conf leaves it as it is.
 """
 import json, os, socket, struct, sys, time
 from pathlib import Path
@@ -182,6 +187,25 @@ def mtk_antenna(g, dev):
             return ANTENNA.get(line.split("*")[0].split(",")[2])
     return None
 
+def mtk_sbas(g, dev):
+    """SBAS (WAAS) corrections on: "on", "sent" (no confirmation) or None (couldn't send)."""
+    ok = []
+    for body in ("PMTK313,1", "PMTK301,2"):
+        if not send(dev, nmea(body)): return None
+        cmd = body.split(",")[0][4:]
+        for line in g.lines(ACK_S):
+            if line.startswith(f"$PMTK001,{cmd},"):
+                ok.append(line.split("*")[0].split(",")[2] == "3"); break
+        else:
+            ok.append(None)
+    return "on" if all(ok) else "sent"
+
+def sbas_wanted():
+    try:
+        return not any(l.strip() in ("SBAS_OFF=1", 'SBAS_OFF="1"') for l in HU_CONF.read_text().splitlines())
+    except OSError:
+        return True
+
 def read_last():
     try: return json.loads(LAST.read_text())
     except (OSError, ValueError): return {}
@@ -248,6 +272,9 @@ def main():
             got, note, how, was = mtk(g, dev, want); res.update(how=how, was=was)      # (was: its $PMTK355 answer)
             ant = mtk_antenna(g, dev)
             if ant: res["antenna"] = ant
+            if sbas_wanted():
+                sb = mtk_sbas(g, dev)
+                if sb: res["sbas"] = sb
         elif k == "ublox8": got, note = ublox8(dev, want)
         elif k == "ublox7": got, note = ["gps"], "one system at a time"
         else: got, note = None, f"unknown receiver ({driver or 'not identified'}): left as it is"

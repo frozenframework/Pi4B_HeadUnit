@@ -260,7 +260,17 @@ class GPS:
         state = ("fix" if (self.fix.get("mode") or 0) >= 2 and self.fix.get("lat") is not None
                  else "searching" if self.devices else "no_gpsd" if not self.connected else "no_receiver")
         return {**self.fix, "state": state, "receivers": len(self.devices), "drivers": sorted({d for d in self.devices.values() if d}),
-                "seen": self.seen, "used": self.used, "systems": self.systems, "since": int(time.time() - (time.monotonic() - self.since_m)), "snr": self.snr, **({"error": self.error} if self.error else {})}
+                "seen": self.seen, "used": self.used, "systems": self.systems, "since": int(time.time() - (time.monotonic() - self.since_m)), "snr": self.snr,
+                **({"antenna": a} if (a := self.antenna()) else {}), **({"error": self.error} if self.error else {})}
+    def antenna(self):
+        """The Adafruit's own report: "internal", "external" (an antenna in its u.FL socket) or None - the map
+        believes a precise fix sooner with an external one (apps/nav/nav.js gpsPrecise). Read every 30 s."""
+        now = time.monotonic()
+        if now - getattr(self, "_ant_at", -99) > 30:
+            self._ant_at = now
+            try: self._ant = (gps_setup() or {}).get("antenna")
+            except Exception: self._ant = None
+        return self._ant
     def _push(self):
         data = json.dumps(self.info())
         for q in list(self.subscribers):

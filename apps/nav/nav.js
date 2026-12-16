@@ -817,19 +817,36 @@ function endRoute(arrived = false) {
 // U-turn) counts too. Called once per GPS fix with the distance to the route and that road's direction.
 // How far off counts as off: 45 m, or more when the GPS itself says it's unsure (eph: its error estimate; a
 // receiver under the dash often reports 30-60 m) - a fix that may be 60 m out isn't proof of leaving the road.
+// A precise GPS (gpsPrecise: an external antenna, or a strong signal, with a small error estimate) is believed
+// sooner: 25 m off (a frontage road is ~30-60 m from the main lanes) on the 2nd fix, the arrow drawn on the
+// route line only within ~15 m (else it stayed on the highway while the car was on the feeder road), and
+// map matching that puts the car back on the route must agree within the GPS's own error.
+//   off / far / turn: off the route (3 fixes; far, or off and heading away: 2); snap: the arrow on the route
+//   line within this; drift: map matching's spot this close to the route = GPS drift, no reroute.
 function offLimits() {
   const eph = Math.min(150, state.gps?.eph || 0);
-  return { off: Math.max(45, 1.5 * eph), far: Math.max(80, 2.5 * eph), turn: Math.max(20, eph) };
+  if (gpsPrecise()) return { precise: true, off: Math.max(25, 1.5 * eph), far: Math.max(50, 2.5 * eph), turn: Math.max(12, eph),
+                             snap: Math.max(12, Math.min(20, eph)), drift: Math.max(12, eph), need: 2 };
+  const off = Math.max(45, 1.5 * eph);
+  return { precise: false, off, far: Math.max(80, 2.5 * eph), turn: Math.max(20, eph), snap: Math.max(25, Math.min(60, off * 0.8)), drift: 25, need: 3 };
+}
+// The GPS is precise: its own error estimate small, enough satellites, and either the Adafruit's report of an
+// external antenna (bin/hu-gps-setup.py) or - another receiver - a strong signal (the antenna on the roof / dash top).
+const PRECISE_EPH = 15, PRECISE_USED = 6, PRECISE_SNR = 30;
+function gpsPrecise(g = state.gps) {
+  if (!g || g.eph == null || g.eph > PRECISE_EPH || (g.used || 0) < PRECISE_USED) return false;
+  if (g.antenna) return g.antenna === 'external';
+  return (g.snr || 0) >= PRECISE_SNR;
 }
 function offRoute(d, seg) {
   const L = offLimits();
   const away = state.speed > 5 ? Math.abs(angleDiff(state.heading, seg)) : 0;
   state.offCount = state.speed > 2 && (d > L.off || (d > L.turn && away > 60)) ? state.offCount + 1 : 0;
   state.wrongWay = state.speed > 5 && d <= 20 && away > 135 ? (state.wrongWay || 0) + 1 : 0;
-  const need = d > L.far || (d > L.turn && away > 60) ? 2 : 3;
+  const need = d > L.far || (d > L.turn && away > 60) ? 2 : L.need;
   if (state.offCount < need && state.wrongWay < 5) return null;
   return { d: Math.round(d), away: Math.round(away), fixes: Math.max(state.offCount, state.wrongWay), wrong_way: state.wrongWay >= 5,
-           eph: state.gps?.eph == null ? null : Math.round(state.gps.eph) };
+           eph: state.gps?.eph == null ? null : Math.round(state.gps.eph), precise: L.precise };
 }
 // Where the arrow is drawn while following a route: on the route line when the fix is close to it and going
 // its way (GPS wander of a few tens of metres doesn't put the car in the field next to the road). Only the
@@ -841,7 +858,7 @@ function onRouteLine(p) {
     const pr = projectOnSeg(p, rt.shape[i], rt.shape[i + 1]);
     if (!best || pr.d < best.d) best = { ...pr, i };
   }
-  if (!best || best.d > Math.max(25, Math.min(60, offLimits().off * 0.8))) return p;
+  if (!best || best.d > offLimits().snap) return p;
   const a = rt.shape[best.i], b = rt.shape[best.i + 1];
   if (Math.abs(angleDiff(state.heading, bearing(a, b))) > 50) return p;
   return [a[0] + (b[0] - a[0]) * best.t, a[1] + (b[1] - a[1]) * best.t];
@@ -851,7 +868,9 @@ function onRouteLine(p) {
 // = GPS drift, no reroute. Off it for real: the new route starts from that matched spot, on the car's road,
 // in its direction (not from the drifted fix, which made the new route start on the frontage road - a loop).
 // Reroutes close together wait longer each time (8 s, 20 s, 40 s, 60 s), and "Rerouting" is said once a minute.
-const TRAIL_S = 20, DRIFT_OK = 25;
+// (a precise GPS: map matching on the last PRECISE_TRAIL_S only - 20 s of highway behind the car outweighed the
+// exit ramp - and a fix the GPS is sure of that's near a road isn't taken for drift when no path fits it)
+const TRAIL_S = 20, PRECISE_TRAIL_S = 8, OFF_ROAD_M = 40;
 function rerouteGap() {
   const n = state.reroutes.filter(x => Date.now() - x < 120000).length;
   return [8000, 20000, 40000, 60000][Math.min(n, 3)];
@@ -866,19 +885,21 @@ function distToRoute(p) {
 async function rerouteCheck(why) {
   state.rerouting = true;
   try {
-    const trail = state.trail.filter(f => Date.now() / 1000 - f[2] <= TRAIL_S);
+    const L = offLimits();
+    const trail = state.trail.filter(f => Date.now() / 1000 - f[2] <= (L.precise ? PRECISE_TRAIL_S : TRAIL_S));
     const m = trail.length >= 4 ? await api('/api/match', { json: { trail } }).catch(() => null) : null;
     if (!state.route) return;
     if (m?.ok) {
       const dm = distToRoute(m.pos);
-      if (dm < DRIFT_OK) {                              // the car is on the route; the GPS drifted to the side
-        logEvent('reroute_skip', { d: why.d, matched_d: Math.round(dm), drift_m: Math.round(m.off_m) });
+      if (dm < L.drift) {                               // the car is on the route; the GPS drifted to the side
+        logEvent('reroute_skip', { d: why.d, matched_d: Math.round(dm), drift_m: Math.round(m.off_m), precise: L.precise });
         state.offCount = 0; state.wrongWay = 0; state.driftUntil = Date.now() + 10000; return;
       }
-    } else if (m && ['no_path', 'off_road'].includes(m.why) && state.speed > SUSPECT_SPEED) {
+    } else if (m && ['no_path', 'off_road'].includes(m.why) && state.speed > SUSPECT_SPEED
+               && !(L.precise && m.road_m != null && m.road_m < Math.max(OFF_ROAD_M, 2.5 * (state.gps?.eph || 0)))) {
       startSuspect(why, m); return;                     // no road fits where the GPS says the car went: not believable
     }
-    logEvent('reroute_why', { ...why, matched: !!m?.ok, gap_s: rerouteGap() / 1000 });
+    logEvent('reroute_why', { ...why, matched: !!m?.ok, gap_s: rerouteGap() / 1000, ...(m && !m.ok ? { match: m.why, road_m: m.road_m } : {}) });
     state.lastReroute = Date.now(); state.reroutes = [...state.reroutes.filter(x => Date.now() - x < 120000), Date.now()];
     state.offCount = 0; state.wrongWay = 0;
     toast(t('nav.rerouting'));
@@ -904,7 +925,7 @@ function startSuspect(why, m) {
   const now = Date.now();
   state.gpsSuspect = { since: now, at: now, checked: now, along: state.along || 0 };
   state.offCount = 0; state.wrongWay = 0;
-  logEvent('gps_suspect', { d: why.d, why: m.why, road_m: m.road_m == null ? null : Math.round(m.road_m), speed: Math.round(state.speed) });
+  logEvent('gps_suspect', { d: why.d, why: m.why, road_m: m.road_m == null ? null : Math.round(m.road_m), speed: Math.round(state.speed), precise: !!why.precise });
   toast(t('nav.gps_hold'), 5000);
 }
 function endSuspect(how) {
@@ -928,7 +949,7 @@ async function suspectCheck() {                        // does a road fit the fi
   const trail = state.trail.filter(f => Date.now() / 1000 - f[2] <= 10);
   const m = trail.length >= 4 ? await api('/api/match', { json: { trail } }).catch(() => null) : null;
   if (!m?.ok || !state.gpsSuspect) return;
-  if (distToRoute(m.pos) < DRIFT_OK) { endSuspect('matched_back'); return; }
+  if (distToRoute(m.pos) < offLimits().drift) { endSuspect('matched_back'); return; }
   endSuspect('left_route');                            // really off the route: a new one from that road
   if (!state.rerouting && state.route) {
     state.rerouting = true;
