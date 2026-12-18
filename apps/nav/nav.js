@@ -405,8 +405,8 @@ async function trafficCheck(remaining) {
 }
 // ------------------------------------------------------------------ focus mode while driving (Settings > Driving)
 // Moving (over FOCUS_ON_SPEED for FOCUS_ON_S s): the screen keeps what helps you drive - the next turns, the
-// speed with the road's speed limit, the arrival time, music and call buttons - and what needs reading or
-// typing waits until you stop: search and its keyboard, dropping a pin, skins, Settings, the address book,
+// speed with the road's speed limit, the arrival time, music and call buttons, and search (always there, by
+// choice) - and what else needs reading or typing waits until you stop: dropping a pin, skins, Settings, the address book,
 // changing saved places, Hudiy's call screen. Tapping one says "Available when stopped" (and "or tap the
 // mic" when voice commands are ready). Background notices (contacts syncing) stay hidden. Parked
 // (under FOCUS_OFF_SPEED for FOCUS_OFF_S s, or no GPS for FOCUS_NOFIX_S s): everything is back.
@@ -432,7 +432,7 @@ function setFocus(on) {
   state.focus = on; document.body.classList.toggle('focus', on);
   logEvent('focus', { on });
   if (on) {                                            // what was open for reading or typing closes
-    ['searchPanel', 'themePanel', 'bookPanel', 'chooser'].forEach(id => $(id)?.classList.add('hidden'));
+    ['themePanel', 'bookPanel', 'chooser'].forEach(id => $(id)?.classList.add('hidden'));   // (search stays: it's always available)
     if (currentApp === 'settings') showMap();
   } else { state.limit = null; paintLimit(); }
   if (state.route) guide();
@@ -1966,7 +1966,7 @@ async function main() {
 
   $('searchBtn').innerHTML = icons.search; $('favBtn').innerHTML = icons.star; $('centerBtn').innerHTML = icons.center; $('themeBtn').innerHTML = PALETTE_ICON;
   $('destFav').innerHTML = icons.star; document.querySelectorAll('.closeBtn').forEach(b => { b.innerHTML = icons.close; b.onclick = closeSheets; });
-  $('searchBtn').onclick = () => { if (focusBlocked('search')) return; buildKeyboard(); $('searchPanel').classList.remove('hidden'); };
+  $('searchBtn').onclick = () => { buildKeyboard(); $('searchPanel').classList.remove('hidden'); };   // (always: focus mode doesn't lock search)
   $('favBtn').onclick = openFavorites;
   $('clearHist').onclick = clearHistory;
   $('bookBtn').insertAdjacentHTML('afterbegin', BOOK_ICON); $('bookBtn').onclick = () => openBook();

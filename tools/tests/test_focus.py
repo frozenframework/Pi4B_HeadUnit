@@ -1,5 +1,5 @@
 """Focus mode while driving (apps/nav/nav.js): on after 5 s over 10 mph, off after 30 s parked (or a minute with no
-GPS); while on, what needs reading or typing waits (search, a dropped pin, skins, Settings, the address book,
+GPS); while on, what needs reading or typing waits (a dropped pin, skins, Settings, the address book - not search,
 saved-place edits, Hudiy's call screen) and says so; the road's speed limit beside the speed (bin/hu_match.py),
 amber when well over; Settings > Driving turns it off."""
 import json, re, shutil, subprocess, sys
@@ -11,7 +11,8 @@ th, thjs = (ROOT / "apps/theme/index.html").read_text(), (ROOT / "apps/theme/the
 
 # 1) wiring: each fix, the guarded controls, the speed limit sign, Settings > Driving (on by default)
 assert "  focusTick(speed);\n" in nav and "focusNoFix(); return;" in nav
-for what in ("pin", "settings", "call_screen", "search", "skins", "place_edit", "book", "history"):
+assert "focusBlocked('search')" not in nav and "body.focus #searchBtn" not in css, "search is always available"
+for what in ("pin", "settings", "call_screen", "skins", "place_edit", "book", "history"):
     assert f"focusBlocked('{what}')" in nav, what
 assert 'id="speedLimit"' in html and "#speedo.over #speed" in css and "body.focus #contactsChip" in css
 drive = th.split('<section id="drive"')[1].split("</section>")[0]
@@ -41,8 +42,8 @@ js = sec + stub + r"""
   await drive(3, 10); out.slow = !!state.focus;                         // 7 mph: not focused
   await drive(20, 4); out.at4 = !!state.focus; await drive(20, 2); out.at6 = !!state.focus;
   out.body = document.body.classList.has('focus');
-  els.searchPanel = { classList: cls() }; currentApp = 'settings';
-  state.focus = false; setFocus(true); out.closed = els.searchPanel.classList.has('hidden') && shown === 1;
+  els.searchPanel = { classList: cls() }; els.themePanel = { classList: cls() }; currentApp = 'settings';
+  state.focus = false; setFocus(true); out.closed = !els.searchPanel.classList.has('hidden') && els.themePanel.classList.has('hidden') && shown === 1;
   out.blocked = focusBlocked('search'); out.toast = toasts.pop();
   state.listenReady = true; focusBlocked('settings'); out.toastMic = toasts.pop();
   await drive(0, 20); out.stop20 = !!state.focus; await drive(0, 11); out.stop31 = !!state.focus;
@@ -58,7 +59,7 @@ assert o["slow"] is False and o["at4"] is False and o["at6"] is True and o["body
 assert o["closed"] and o["blocked"] and o["toast"] == "nav.focus_blocked" and o["toastMic"] == "nav.focus_blocked_mic", o
 assert o["stop20"] is True and o["stop31"] is False and o["free"] is False, o
 assert o["nofix"] is False and o["offInSettings"] is False and o["logs"][0] is True and False in o["logs"], o
-print("2) on after 5 s over 10 mph (not at 7 mph); search / Settings close; blocked controls say why (and the mic); off after 30 s parked, a minute with no GPS, or Settings")
+print("2) on after 5 s over 10 mph (not at 7 mph); skins / Settings close, search stays; blocked controls say why (and the mic); off after 30 s parked, a minute with no GPS, or Settings")
 
 js = sec + stub + r"""
 (async () => {

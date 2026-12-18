@@ -30,7 +30,7 @@ body.focus #contactsChip { display: none !important; }
 body.focus #manText { font-size: 26px; max-height: 92px; }
 body.focus #thenRow { font-size: 20px; }
 body.focus #nowPlaying button { width: 64px; height: 64px; }
-body.focus [data-app-btn="settings"], body.focus #searchBtn, body.focus #themeBtn { opacity: .45; }
+body.focus [data-app-btn="settings"], body.focus #themeBtn { opacity: .45; }
 body.navigating #speedo { left: 352px; }
 #gMeter { position: absolute; left: 12px; bottom: 84px; z-index: 4; padding: 6px 6px 4px; display: flex; flex-direction: column; align-items: center; }
 #gCanvas { width: 120px; height: 120px; display: block; }
