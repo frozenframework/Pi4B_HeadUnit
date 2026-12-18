@@ -19,6 +19,7 @@ rsync
 wlr-randr
 git
 openssh-client
+age
 fonts-noto-core
 fonts-noto-cjk
 locales

@@ -653,7 +653,29 @@ async def diag_api(request):
         if _diag["busy"]: return web.json_response({"ok": False, "busy": True})
         name = await asyncio.get_running_loop().run_in_executor(None, diag_collect, "settings")
         return web.json_response({"ok": bool(name), "name": name, "error": _diag["error"], "bundles": diag_list()})
-    return web.json_response({"busy": _diag["busy"], "last": _diag["last"], "error": _diag["error"], "bundles": diag_list()})
+    return web.json_response({"busy": _diag["busy"], "last": _diag["last"], "error": _diag["error"], "bundles": diag_list(),
+                              "upload": await asyncio.get_running_loop().run_in_executor(None, UPLOADER.summary)})
+
+# diagnostics to the developer's private GitHub repo, encrypted for the Mac (bin/hu_diag_upload.py)
+import hu_diag_upload
+UPLOADER = hu_diag_upload.Uploader(Path(C("DIAG_UPLOAD_DIR", "/var/lib/headunit/diag-upload")), DIAG_DIR, C("VEHICLE_ID", ""),
+                                   allow_local=C("DIAG_UPLOAD_LOCAL", "0") == "1")
+async def diag_upload_watch():
+    """Every few minutes, after the map is up: bundles not uploaded yet go up while there's internet (on a
+    phone hotspot too, unless DIAG_UPLOAD_METERED=0). Nothing to do until it's set up from the Mac."""
+    await map_up(float(C("DIAG_UPLOAD_START_WAIT", "120")))
+    loop = asyncio.get_running_loop()
+    while True:
+        try:
+            if UPLOADER.config() and UPLOADER.pending():
+                m = await loop.run_in_executor(None, hu_diag_upload.metered)
+                r = await loop.run_in_executor(None, lambda: UPLOADER.upload(metered=bool(m), allow_metered=C("DIAG_UPLOAD_METERED", "1") == "1",
+                                                                             log=log.info))
+                if r.get("uploaded") or r.get("error"):
+                    usage("diag_upload", n=r.get("uploaded"), pending=r.get("pending"), err=(r.get("error") or None) and r["error"][:80], metered=m)
+        except Exception as e:
+            log.warning("diagnostics upload: %s", e)
+        await asyncio.sleep(float(C("DIAG_UPLOAD_EVERY", str(hu_diag_upload.UPLOAD_EVERY))))
 
 async def diag_watch():
     """By itself, once per start: a bundle when the map wasn't on screen 3 minutes after the bridge
@@ -2263,6 +2285,7 @@ async def on_start(app):
     app["routing"] = asyncio.create_task(routing_watch())
     app["search_geo"] = asyncio.create_task(search_geo_watch())
     app["diag"] = asyncio.create_task(diag_watch())
+    app["diag_upload"] = asyncio.create_task(diag_upload_watch())
     app["cameras"] = asyncio.create_task(cameras_watch())
     try: hu_boot.mark("bridge")                     # start-up timeline (Settings > Developer)
     except Exception: pass

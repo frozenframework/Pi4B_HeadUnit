@@ -100,6 +100,9 @@ PY
   sec "voice commands (bin/hu_listen.py: whether the speech model is there; nothing that was said)"
   du -sh /var/lib/headunit/listen/models/* 2>&1 | sed 's/^/speech model: /'
   /opt/headunit/venv/bin/python -c "import vosk; print('vosk', vosk.__version__ if hasattr(vosk, '__version__') else 'ok')" 2>&1 | tail -1
+  sec "diagnostics upload (bin/hu_diag_upload.py: where to and how it's going; never its key)"
+  python3 -c "import json; c=json.load(open('/var/lib/headunit/diag-upload/config.json')); print('to', c.get('repo'), 'as', c.get('vehicle'))" 2>/dev/null || echo "not set up (tools/get-diag.sh --setup-upload)"
+  python3 -c "import json,time; s=json.load(open('/var/lib/headunit/diag-upload/status.json')); u=s.get('uploaded') or {}; print('uploaded:', sum(1 for v in u.values() if v and v > 0), '| last:', time.strftime('%Y-%m-%d %H:%M', time.localtime(s['last'])) if s.get('last') else 'never', '| error:', s.get('error') or 'none')" 2>/dev/null || true
   sec "software updates"; cat /var/lib/headunit/update/status.json /var/lib/headunit/update/state.json 2>&1; echo; ls /opt/headunit-releases 2>&1; readlink -f /opt/headunit
   sec "network"; nmcli -t -f DEVICE,TYPE,STATE,CONNECTION dev 2>&1; ip -br addr 2>&1
   curl -s -o /dev/null -w "github.com: %{http_code}\n" -m 8 -I https://github.com/ 2>&1

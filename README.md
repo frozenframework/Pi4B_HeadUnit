@@ -467,6 +467,32 @@ Bench-test the navigation without driving: open
 `http://127.0.0.1:8765/apps/nav/index.html?sim=15`, long-press the map, and tap **Go**. The car
 then drives the route by itself at about 35 mph.
 
+### Diagnostics from anywhere (a private GitHub repo, readable only on your Mac)
+Every diagnostics bundle (Settings → Developer, the automatic one after a slow start, `tools/get-diag.sh`)
+is uploaded the next time the head unit has internet, encrypted so that only your Mac can open it
+(`bin/hu_diag_upload.py`). Read them from anywhere with `tools/get-diag.sh --github [miata|f250|frontier]`:
+the newest 10 are decrypted and unpacked into `diag/`, just like over Wi-Fi.
+
+Set it up once (needs `brew install age` on the Mac):
+1. On GitHub, create a **private** repo, e.g. `frozenframework/headunit-diag` (empty is fine).
+2. For each head unit, on the same Wi-Fi: `tools/get-diag.sh --setup-upload miata-headunit.local` (another
+   repo: add `owner/repo`). It makes the Mac's key the first time (`~/.config/headunit/diag-age-key.txt`:
+   **back it up** - the bundles open only with it), and gives the head unit that key's public half, where to
+   upload and GitHub's host keys. It prints the head unit's own deploy key.
+3. On GitHub: the repo → Settings → Deploy keys → Add deploy key, tick **Allow write access**, paste it.
+   (Or the `gh repo deploy-key add` line it prints.)
+4. Test: `ssh headunit@miata-headunit.local python3 /opt/headunit/bin/hu_diag_upload.py now`
+
+- **Only you can read them**: the repo is private, and each bundle is encrypted with age to the Mac's key,
+  so neither GitHub nor anyone holding a head unit (whose key can read the repo) can open one.
+- **Only adding**: each bundle is one new file (`<vehicle>/<bundle>.tar.gz.age`) in one new commit; the head
+  unit never rewrites or deletes. With GitHub Pro (or a public repo), a rule blocking force pushes and
+  deletion on `main` makes that a guarantee.
+- **No token on the head unit**: its deploy key is made on the Pi and opens that one repo only. Remove it
+  from Deploy keys to cut a head unit off.
+- **Data**: a few MB per bundle, on the phone hotspot too (`DIAG_UPLOAD_METERED=0` in headunit.conf: Wi-Fi
+  that isn't metered only). Bundles over 50 MB stay on the head unit.
+
 ---
 
 ## 6. Software updates (push from your Mac, the cars pick it up)

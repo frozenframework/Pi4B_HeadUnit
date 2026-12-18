@@ -1,18 +1,79 @@
 #!/usr/bin/env bash
-# Fetch a diagnostics bundle from a head unit over Wi-Fi into this project's diag/ folder (not in git),
-# unpacked, so it can be read for debugging:
+# Fetch diagnostics bundles into this project's diag/ folder (not in git), unpacked, so they can be read
+# for debugging:
 #
 #   tools/get-diag.sh                          make a fresh bundle on miata-headunit.local and fetch it
 #   tools/get-diag.sh f250-headunit.local      another head unit
 #   tools/get-diag.sh miata-headunit.local --saved
 #                                              fetch the bundles already on it (e.g. the ones it made by
 #                                              itself after a slow start) instead of making a new one
-# Needs: the head unit on the same Wi-Fi with Settings > Developer > SSH login over Wi-Fi on
-# (tools/push-maps.py --setup-key saves typing the password each time).
+#   tools/get-diag.sh --github [vehicle]       the bundles the head units uploaded to the private repo
+#                                              (bin/hu_diag_upload.py), decrypted with this Mac's key -
+#                                              from anywhere, no head unit nearby needed
+#   tools/get-diag.sh --setup-upload miata-headunit.local [owner/repo]
+#                                              once per head unit: it uploads its bundles to that private
+#                                              repo (default frozenframework/headunit-diag), encrypted
+#                                              for this Mac only
+# Over Wi-Fi it needs the head unit on the same Wi-Fi with Settings > Developer > SSH login over Wi-Fi on
+# (tools/push-maps.py --setup-key saves typing the password each time). --github / --setup-upload need
+# age (brew install age); --github also git access to the private repo (your own GitHub login).
+#
+# This Mac's key: ~/.config/headunit/diag-age-key.txt (made the first time; back it up - without it the
+# uploaded bundles can't be opened). Only its public half ("age1...") goes to the head units.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-HOST=${1:-miata-headunit.local}; MODE=${2:-new}; U=${HU_SSH_USER:-headunit}
+U=${HU_SSH_USER:-headunit}
+AGE_KEY=${HU_DIAG_AGE_KEY:-$HOME/.config/headunit/diag-age-key.txt}
+DEFAULT_REPO=${HU_DIAG_REPO:-frozenframework/headunit-diag}
 mkdir -p diag
+
+need_age() {
+  command -v age >/dev/null && command -v age-keygen >/dev/null || { echo "Needs age: brew install age"; exit 1; }
+  if [ ! -f "$AGE_KEY" ]; then
+    mkdir -p "$(dirname "$AGE_KEY")"; (umask 077; age-keygen -o "$AGE_KEY" 2>/dev/null)
+    echo "Made this Mac's diagnostics key: $AGE_KEY (back it up: the uploaded bundles open only with it)"
+  fi
+}
+
+if [ "${1:-}" = --setup-upload ]; then
+  HOST=${2:?which head unit, e.g. miata-headunit.local}; REPO=${3:-$DEFAULT_REPO}
+  need_age
+  RECIPIENT=$(age-keygen -y "$AGE_KEY")
+  # GitHub's SSH host keys, from its API over HTTPS (so the head unit never has to trust a key it's shown)
+  HOSTKEYS=$(curl -fsSL https://api.github.com/meta | python3 -c 'import json,sys; print("\n".join(json.load(sys.stdin)["ssh_keys"]))')
+  [ -n "$HOSTKEYS" ] || { echo "Couldn't get GitHub's host keys from api.github.com"; exit 1; }
+  printf '%s\n' "$HOSTKEYS" | ssh "$U@$HOST" "python3 /opt/headunit/bin/hu_diag_upload.py configure 'git@github.com:$REPO.git' '$RECIPIENT'" >/dev/null
+  PUB=$(ssh "$U@$HOST" 'python3 /opt/headunit/bin/hu_diag_upload.py pubkey')
+  echo
+  echo "$HOST will upload its diagnostics to $REPO, encrypted for this Mac."
+  echo "One more step: add its key to the repo with write access -"
+  echo "  GitHub > $REPO > Settings > Deploy keys > Add deploy key, tick 'Allow write access', paste:"
+  echo
+  echo "  $PUB"
+  echo
+  echo "  (or: echo '$PUB' | gh repo deploy-key add - --repo $REPO --allow-write --title ${HOST%%.*})"
+  echo "Then test it: ssh $U@$HOST python3 /opt/headunit/bin/hu_diag_upload.py now"
+  exit 0
+fi
+
+if [ "${1:-}" = --github ]; then
+  VEHICLE=${2:-}
+  need_age
+  R=diag/.github-repo
+  if [ -d "$R/.git" ]; then git -C "$R" pull -q --ff-only
+  else git clone -q "${HU_DIAG_REPO_URL:-git@github.com:$DEFAULT_REPO.git}" "$R"; fi
+  found=0
+  for f in $(ls -1t "$R"/${VEHICLE:-*}/headunit-diag-*.tar.gz.age 2>/dev/null | head -10); do
+    n=$(basename "$f" .age); found=1
+    [ -f "diag/$n" ] || age -d -i "$AGE_KEY" -o "diag/$n" "$f"
+    tar -xzf "diag/$n" -C diag/
+    echo "diag/${n%.tar.gz}/report.txt"
+  done
+  [ "$found" = 1 ] || { echo "No uploaded bundles${VEHICLE:+ for $VEHICLE} yet."; exit 1; }
+  exit 0
+fi
+
+HOST=${1:-miata-headunit.local}; MODE=${2:-new}
 if [ "$MODE" = --saved ]; then
   FILES=$(ssh "$U@$HOST" 'ls -1t /var/lib/headunit/diag/headunit-diag-*.tar.gz 2>/dev/null | head -10')
 else
