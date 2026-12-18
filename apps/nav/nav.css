@@ -36,8 +36,9 @@ body.navigating #speedo { left: 352px; }
 #gCanvas { width: 120px; height: 120px; display: block; }
 #gVal { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
 body.navigating #gMeter { left: 352px; }
-body.choosing #gMeter, .clean #gMeter { display: none !important; }
-#gpsChip:not(.hidden) ~ #gMeter { display: none; }
+body.choosing #gMeter { left: 392px; }
+.clean #gMeter { display: none !important; }
+body.gm #gpsChip { bottom: 250px; }                 /* (the "no GPS" note above the g-meter, not under it) */
 #street { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 4; padding: 8px 22px; font-size: 24px; max-width: 520px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 

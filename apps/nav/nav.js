@@ -463,18 +463,30 @@ function paintLimit() {
 // A dot for the force felt in the seat (bin/hu_gforce.py, from the GPS's speed and heading): braking pushes it
 // up, speeding up down, a corner to the side you're pushed. Each new value glides in over GM_GLIDE ms and
 // leaves a trail that fades over GM_TRAIL_S, so a corner draws its shape. Rings at 0.25 / 0.5 / 0.75 g, the
-// edge GM_FULL; the dot green, amber past 0.5 g, red past 0.7 g. Hidden with no fix (or one not believed).
-const GM_FULL = 0.8, GM_TRAIL_S = 6, GM_GLIDE = 500, GM_GONE = 5000;
-const gm = { pts: [], from: { x: 0, y: 0 }, to: { x: 0, y: 0 }, at: 0, t0: 0, raf: 0, seen: 0 };
+// edge GM_FULL; the dot green, amber past 0.5 g, red past 0.7 g. Switched on, it's always on the map - parked,
+// at any speed, in every view; with no g to show (no GPS fix, or one not believed) the dot rests grey in the
+// middle and the number reads "– g" until the GPS is back.
+const GM_FULL = 0.8, GM_TRAIL_S = 6, GM_GLIDE = 500, GM_STALE = 3000;
+const gm = { pts: [], from: { x: 0, y: 0 }, to: { x: 0, y: 0 }, at: 0, t0: 0, raf: 0, seen: 0, live: false };
 const gmOn = () => !!state.settings?.gMeter && !PREVIEW;
+function gmShow() {                                    // on / off from Settings: shown at once, before any fix
+  const on = gmOn(); $('gMeter')?.classList.toggle('hidden', !on); document.body.classList.toggle('gm', on);
+  if (on) gMeter(null);
+}
 function gMeter(f) {
   const el = $('gMeter'); if (!el) return;
   const now = performance.now();
-  if (!gmOn()) { el.classList.add('hidden'); return; }
-  if (!f?.g) { if (now - gm.seen > GM_GONE) el.classList.add('hidden'); return; }
-  gm.seen = now; el.classList.remove('hidden');
-  gm.from = gmAt(now); gm.to = { x: f.g.x, y: f.g.y, g: f.g.g }; gm.t0 = now;
-  $('gVal').textContent = `${f.g.g.toFixed(2)} g`;
+  if (!gmOn()) { el.classList.add('hidden'); document.body.classList.remove('gm'); return; }
+  el.classList.remove('hidden'); document.body.classList.add('gm');
+  if (!f?.g) {                                         // nothing to show: back to the middle, greyed (shown, not hidden)
+    if (gm.live && now - gm.seen < GM_STALE) return;   // (one missing value: keep the last a moment)
+    if (!gm.live && gm.pts.length) return;
+    gm.live = false; gm.from = gmAt(now); gm.to = { x: 0, y: 0, g: 0 }; gm.t0 = now; $('gVal').textContent = '– g';
+  } else {
+    gm.seen = now; gm.live = true;
+    gm.from = gmAt(now); gm.to = { x: f.g.x, y: f.g.y, g: f.g.g }; gm.t0 = now;
+    $('gVal').textContent = `${f.g.g.toFixed(2)} g`;
+  }
   if (!gm.raf) gm.raf = requestAnimationFrame(gmFrame);
 }
 function gmAt(now) {                                   // where the dot is drawn at `now` (gliding to the newest value)
@@ -505,7 +517,7 @@ function gmDraw(p, now) {
     ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
   }
   const g = Math.hypot(p.x, p.y), [dx, dy] = clamp(p);
-  ctx.globalAlpha = 1; ctx.fillStyle = g >= 0.7 ? '#ff4d4d' : g >= 0.5 ? '#ffb020' : '#3ddc84';
+  ctx.globalAlpha = 1; ctx.fillStyle = !gm.live ? muted : g >= 0.7 ? '#ff4d4d' : g >= 0.5 ? '#ffb020' : '#3ddc84';
   ctx.beginPath(); ctx.arc(dx, dy, 7, 0, 2 * Math.PI); ctx.fill();
   ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.stroke();
 }
@@ -1688,8 +1700,8 @@ async function showMap() {
   if ((s.mapView || 'bird') !== state.view) applyView(s.mapView);
   $('speedUnit').textContent = state.units === 'imperial' ? 'mph' : 'km/h';
   if (s.theme && s.theme !== state.theme?.id) await setTheme(s.theme, false); else applyNight();
-  if (!gmOn()) $('gMeter').classList.add('hidden');
-  if (!focusAllowed()) setFocus(false);                  // (Focus mode turned off in Settings: everything back now)      // (G-force meter off in Settings > Driving: gone at once; on: with the next fix)
+  gmShow();                                              // (G-force meter switched in Settings > Driving: at once)
+  if (!focusAllowed()) setFocus(false);                  // (Focus mode turned off in Settings: everything back now)
   if (state.route) guide();
 }
 function setupRail() {
@@ -1967,6 +1979,7 @@ async function main() {
   setupLongPress();
   setupRail();
   setupPhone();
+  gmShow();                                            // (the g-meter is on the map from the start, fix or not)
   startGps();
   onHudiy('onActivatedChanged', () => { if (window.hudiy?.activated) state.map?.resize(); });
 }

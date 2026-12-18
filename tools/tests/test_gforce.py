@@ -60,6 +60,7 @@ drive = th.split('<section id="drive"')[1].split("</section>")[0]
 assert 'id="gMeter" class="sw"' in drive and "'traffic', 'gMeter', 'focusMode']" in thjs, "the switch is on the Driving page"
 nav, html, css = (ROOT / "apps/nav/nav.js").read_text(), (ROOT / "apps/nav/index.html").read_text(), (ROOT / "apps/nav/nav.css").read_text()
 assert 'id="gMeter"' in html and 'id="gCanvas"' in html and "gMeter(state.gpsSuspect ? null : f);" in nav and "body.navigating #gMeter" in css
+assert "  gmShow();" in nav and "body.choosing #gMeter { left: 392px; }" in css and "body.choosing #gMeter, " not in css, "never hidden while switched on"
 print("5) the bridge sends g with each fix; Settings > Driving > G-force meter; on by default in the Miata")
 
 # 6) the dot glides to each new value and its trail fades (nav.js in node, with a stand-in canvas)
@@ -69,27 +70,34 @@ if shutil.which("node"):
 let clock = 0; const performance = { now: () => clock }; const PREVIEW = false;
 const frames = []; let rafs = 0; const requestAnimationFrame = (fn) => { rafs++; frames.push(fn); return rafs; };
 const ops = []; const ctx = new Proxy({}, { get: (o, k) => k in o ? o[k] : (...a) => ops.push([k, a]), set: (o, k, v) => { o[k] = v; return true; } });
-const els = { gMeter: { classList: { s: new Set(['hidden']), add(c) { this.s.add(c); }, remove(c) { this.s.delete(c); } } },
+const els = { gMeter: { classList: { s: new Set(['hidden']), add(c) { this.s.add(c); }, remove(c) { this.s.delete(c); }, toggle(c, on) { on ? this.s.add(c) : this.s.delete(c); } } },
   gVal: { textContent: '' }, gCanvas: { clientWidth: 120, width: 0, height: 0, getContext: () => ctx } };
 const $ = (id) => els[id]; const window = { devicePixelRatio: 1 };
-const getComputedStyle = () => ({ getPropertyValue: () => '' }); const document = { body: {} };
+const getComputedStyle = () => ({ getPropertyValue: () => '' });
+const document = { body: { classList: { s: new Set(), add(c) { this.s.add(c); }, remove(c) { this.s.delete(c); }, toggle(c, on) { on ? this.s.add(c) : this.s.delete(c); } } } };
 const state = { settings: { gMeter: true } };
 const step = (ms) => { clock += ms; const f = frames.splice(0); f.forEach(fn => fn(clock)); };
 const out = {};
+gmShow(); out.atStart = !els.gMeter.classList.s.has('hidden') && els.gVal.textContent === '– g' && document.body.classList.s.has('gm');   // (no fix yet: shown)
+for (let i = 0; i < 40; i++) step(16); gm.pts.length = 0;
 gMeter({ g: { x: 0.4, y: 0, g: 0.4 } }); out.shown = !els.gMeter.classList.s.has('hidden'); out.val = els.gVal.textContent;
 step(16); out.early = gmAt(clock).x; for (let i = 0; i < 40; i++) step(16); out.done = gmAt(clock).x; out.stopped = frames.length === 0;
 out.trail = gm.pts.length;
 clock += 7000; gMeter({ g: { x: 0, y: 0.6, g: 0.6 } }); step(16); out.trailAfter = gm.pts.length;   // (6 s later: the old trail is gone)
 out.color = ops.length > 0 && ctx.fillStyle;
 for (let i = 0; i < 40; i++) step(16); out.color2 = ctx.fillStyle;
-gMeter(null); out.stillShown = !els.gMeter.classList.s.has('hidden'); clock += 6000; gMeter(null); out.goneAfter = els.gMeter.classList.s.has('hidden');
-state.settings.gMeter = false; gMeter({ g: { x: 0, y: 0, g: 0 } }); out.off = els.gMeter.classList.s.has('hidden');
+gMeter(null); out.keptLast = els.gVal.textContent;                          // one missing value: the last kept
+clock += 4000; gMeter(null); out.noFix = [!els.gMeter.classList.s.has('hidden'), els.gVal.textContent];   // GPS gone: still shown, "– g"
+for (let i = 0; i < 40; i++) step(16); out.rest = gmAt(clock); out.grey = ctx.fillStyle;
+state.settings.gMeter = false; gMeter({ g: { x: 0, y: 0, g: 0 } }); out.off = els.gMeter.classList.s.has('hidden') && !document.body.classList.s.has('gm');
 console.log(JSON.stringify(out));
 """
     o = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
     assert o["shown"] and o["val"] == "0.40 g" and 0 < o["early"] < 0.1 and abs(o["done"] - 0.4) < 1e-9 and o["stopped"], o
     assert o["trail"] > 20 and o["trailAfter"] <= 2, o
     assert o["color2"] == "#ffb020", "0.6 g: amber"
-    assert o["stillShown"] and o["goneAfter"] and o["off"], o
-print("6) the dot glides to each new value (no redraw in between), leaves a 6 s trail, amber past 0.5 g; hidden with no fix or switched off")
+    assert o["atStart"] and o["keptLast"] == "0.60 g" and o["noFix"] == [True, "– g"] and o["rest"] == {"x": 0, "y": 0} and o["grey"] == "#888", o
+    assert o["off"], o
+print("6) on from the start, fix or not; the dot glides to each value, leaves a 6 s trail, amber past 0.5 g; no GPS: grey in the middle, "
+      "still on screen; hidden only when switched off")
 print("g-force: all tests passed")
