@@ -21,6 +21,12 @@ body.navigating #gpsChip { left: 352px; }
 #speedo { position: absolute; left: 12px; bottom: 12px; z-index: 4; padding: 6px 16px; font-size: 44px; font-weight: 700; }
 #speedo small { font-size: 16px; margin-left: 4px; color: var(--muted); }
 body.navigating #speedo { left: 352px; }
+#gMeter { position: absolute; left: 12px; bottom: 84px; z-index: 4; padding: 6px 6px 4px; display: flex; flex-direction: column; align-items: center; }
+#gCanvas { width: 120px; height: 120px; display: block; }
+#gVal { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
+body.navigating #gMeter { left: 352px; }
+body.choosing #gMeter, .clean #gMeter { display: none !important; }
+#gpsChip:not(.hidden) ~ #gMeter { display: none; }
 #street { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 4; padding: 8px 22px; font-size: 24px; max-width: 520px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 

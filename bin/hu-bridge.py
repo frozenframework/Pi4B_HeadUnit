@@ -92,7 +92,7 @@ DEFAULT_SETTINGS = {"theme": C("DEFAULT_THEME", "neon-overdrive"), "units": "imp
                     "display": {"level": 100, "auto": True, "day": 100, "night": 45, "method": "auto"}, "radio": {"band": "FM", "FM": 101100, "AM": 740,
                     "presets": {"FM": [], "AM": []}},
                     "btSpeaker": None, "btSpeakers": [], "btSpeakerAuto": True, "btDriver": "car", "btCarToo": False,
-                    "btLowDelay": True, "mic": "auto", "traffic": True}
+                    "btLowDelay": True, "mic": "auto", "traffic": True, "gMeter": C("G_METER", "0") == "1"}
 
 def read_json(p, default):
     try:
@@ -236,6 +236,8 @@ def gps_setup():
     s = read_json(GPS_SETUP_FILE, None)
     return s if isinstance(s, dict) and s.get("device") in gps.devices else None
 
+import hu_gforce
+
 class GPS:
     """Position from gpsd (127.0.0.1:2947). Besides the fix, keeps what's needed to tell why there's no
     position: no receiver handed to gpsd (none plugged in, or one gpsd wasn't told about), or a
@@ -254,6 +256,7 @@ class GPS:
         self.since_m = time.monotonic(); self.lost = None; self.blips = 0
         self.subscribers = set()
         self.on_fix = None            # (each fix also to the traffic learner: bin/hu_traffic.py)
+        self.gforce = hu_gforce.GForce()   # the map's g-meter, from speed and heading (bin/hu_gforce.py)
     LOST_S = 3
     def info(self):
         """The fix plus receivers / satellites, for the map (SSE) and Settings > Developer."""
@@ -285,6 +288,8 @@ class GPS:
             was = self.fix.get("mode") or 0
             self.fix = {k: msg.get(k) for k in ("mode", "lat", "lon", "speed", "track", "alt", "time", "eph")}
             now, has = time.monotonic(), (self.fix.get("mode") or 0) >= 2
+            g = self.gforce.update(self.fix, now)
+            if g: self.fix["g"] = g
             if has != (was >= 2):
                 if not has:                                           # lost: logged once it lasts LOST_S (a 1-s blip isn't)
                     self.lost = {"at": now, "had": now - self.since_m, "logged": False}; self.since_m = now
@@ -352,8 +357,10 @@ async def gps_log():
         await asyncio.sleep(60)
         f = gps.fix; blips, gps.blips = gps.blips, 0
         ant = (gps_setup() or {}).get("antenna")              # (bin/hu-gps-setup.py: the Adafruit's own antenna or an external one)
+        gmax = gps.gforce.take_peak()                          # (the highest g this minute: the g-meter's tuning)
         usage("gps", mode=f.get("mode") or 0, used=gps.used, seen=gps.seen, snr=gps.snr,
-              eph=f.get("eph") and round(f["eph"]), speed=f.get("speed") and round(f["speed"]), blips=blips, **({"ant": ant} if ant else {}))
+              eph=f.get("eph") and round(f["eph"]), speed=f.get("speed") and round(f["speed"]), blips=blips, **({"ant": ant} if ant else {}),
+              **({"gmax": gmax} if gmax else {}))
 
 async def gps_stream(request):
     resp = web.StreamResponse(headers={"Content-Type": "text/event-stream", "Cache-Control": "no-cache"})

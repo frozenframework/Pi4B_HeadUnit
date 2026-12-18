@@ -593,7 +593,9 @@
   "nav.vc_arrive": "You'll arrive at {at}, in {time}.",
   "nav.vc_left": "{dist} to go",
   "nav.vc_road": "You're on {road}",
-  "nav.vc_road_unknown": "I can't tell which road this is yet"
+  "nav.vc_road_unknown": "I can't tell which road this is yet",
+  "set.g_meter": "G-force meter",
+  "set.g_meter_sub": "A dot on the map for braking, speeding up and cornering, with a fading trail, worked out from the GPS. About a second behind."
  },
  "es": {
   "common.back": "Atrás",
@@ -1188,7 +1190,9 @@
   "nav.vc_arrive": "Llegarás a las {at}, en {time}.",
   "nav.vc_left": "Faltan {dist}",
   "nav.vc_road": "Estás en {road}",
-  "nav.vc_road_unknown": "Todavía no sé en qué calle estás"
+  "nav.vc_road_unknown": "Todavía no sé en qué calle estás",
+  "set.g_meter": "Medidor de fuerza G",
+  "set.g_meter_sub": "Un punto en el mapa para frenadas, aceleraciones y curvas, con una estela que se desvanece, calculado con el GPS. Va un segundo atrasado."
  },
  "zh": {
   "common.back": "返回",
@@ -1804,7 +1808,9 @@
   "nav.vc_arrive": "预计 {at} 到达，还需 {time}。",
   "nav.vc_left": "还有 {dist}",
   "nav.vc_road": "你在 {road} 上",
-  "nav.vc_road_unknown": "暂时无法确定所在道路"
+  "nav.vc_road_unknown": "暂时无法确定所在道路",
+  "set.g_meter": "G 力表",
+  "set.g_meter_sub": "地图上的一个圆点，显示刹车、加速和转弯，带渐隐轨迹，由 GPS 计算。约慢一秒。"
  },
  "tl": {
   "common.back": "Bumalik",
@@ -2420,7 +2426,9 @@
   "nav.vc_arrive": "Darating ka nang {at}, sa loob ng {time}.",
   "nav.vc_left": "{dist} pa",
   "nav.vc_road": "Nasa {road} ka",
-  "nav.vc_road_unknown": "Hindi ko pa matukoy kung anong kalsada ito"
+  "nav.vc_road_unknown": "Hindi ko pa matukoy kung anong kalsada ito",
+  "set.g_meter": "G-force meter",
+  "set.g_meter_sub": "Isang tuldok sa mapa para sa pagpreno, pagbilis at pagliko, may kumukupas na bakas, kinuwenta mula sa GPS. Mga isang segundong huli."
  },
  "vi": {
   "common.back": "Quay lại",
@@ -3015,7 +3023,9 @@
   "nav.vc_arrive": "Bạn sẽ đến lúc {at}, sau {time}.",
   "nav.vc_left": "Còn {dist}",
   "nav.vc_road": "Bạn đang ở {road}",
-  "nav.vc_road_unknown": "Chưa xác định được bạn đang ở đường nào"
+  "nav.vc_road_unknown": "Chưa xác định được bạn đang ở đường nào",
+  "set.g_meter": "Đồng hồ lực G",
+  "set.g_meter_sub": "Một chấm trên bản đồ cho phanh, tăng tốc và vào cua, có vệt mờ dần, tính từ GPS. Chậm khoảng một giây."
  },
  "ar": {
   "common.back": "رجوع",
@@ -3610,7 +3620,9 @@
   "nav.vc_arrive": "ستصل الساعة {at}، بعد {time}.",
   "nav.vc_left": "متبقٍ {dist}",
   "nav.vc_road": "أنت على {road}",
-  "nav.vc_road_unknown": "لا أعرف بعد على أي طريق أنت"
+  "nav.vc_road_unknown": "لا أعرف بعد على أي طريق أنت",
+  "set.g_meter": "مقياس قوة G",
+  "set.g_meter_sub": "نقطة على الخريطة للفرملة والتسارع والانعطاف مع أثر يتلاشى، محسوبة من GPS. متأخرة نحو ثانية."
  },
  "fr": {
   "common.back": "Retour",
@@ -4205,7 +4217,9 @@
   "nav.vc_arrive": "Arrivée à {at}, dans {time}.",
   "nav.vc_left": "Encore {dist}",
   "nav.vc_road": "Vous êtes sur {road}",
-  "nav.vc_road_unknown": "Je ne sais pas encore sur quelle route vous êtes"
+  "nav.vc_road_unknown": "Je ne sais pas encore sur quelle route vous êtes",
+  "set.g_meter": "Accéléromètre G",
+  "set.g_meter_sub": "Un point sur la carte pour le freinage, l'accélération et les virages, avec une traînée qui s'efface, calculé à partir du GPS. Environ une seconde de retard."
  },
  "ko": {
   "common.back": "뒤로",
@@ -4800,7 +4814,9 @@
   "nav.vc_arrive": "{at}에 도착합니다. {time} 남았습니다.",
   "nav.vc_left": "{dist} 남았습니다",
   "nav.vc_road": "{road}에 있습니다",
-  "nav.vc_road_unknown": "아직 어느 도로인지 알 수 없습니다"
+  "nav.vc_road_unknown": "아직 어느 도로인지 알 수 없습니다",
+  "set.g_meter": "G-포스 미터",
+  "set.g_meter_sub": "제동, 가속, 코너링을 보여 주는 지도 위의 점과 사라지는 궤적. GPS로 계산하며 약 1초 늦습니다."
  },
  "pt": {
   "common.back": "Voltar",
@@ -5395,7 +5411,9 @@
   "nav.vc_arrive": "Você chega às {at}, em {time}.",
   "nav.vc_left": "Faltam {dist}",
   "nav.vc_road": "Você está na {road}",
-  "nav.vc_road_unknown": "Ainda não sei em que via você está"
+  "nav.vc_road_unknown": "Ainda não sei em que via você está",
+  "set.g_meter": "Medidor de força G",
+  "set.g_meter_sub": "Um ponto no mapa para frenagens, acelerações e curvas, com um rastro que some, calculado pelo GPS. Cerca de um segundo atrasado."
  },
  "hi": {
   "common.back": "वापस",
@@ -5990,6 +6008,8 @@
   "nav.vc_arrive": "आप {at} पर पहुँचेंगे, {time} में।",
   "nav.vc_left": "{dist} बाकी",
   "nav.vc_road": "आप {road} पर हैं",
-  "nav.vc_road_unknown": "अभी पता नहीं कि यह कौन-सी सड़क है"
+  "nav.vc_road_unknown": "अभी पता नहीं कि यह कौन-सी सड़क है",
+  "set.g_meter": "जी-फ़ोर्स मीटर",
+  "set.g_meter_sub": "ब्रेक, रफ़्तार बढ़ाने और मोड़ के लिए नक्शे पर एक बिंदु, धीरे-धीरे मिटती लकीर के साथ, GPS से निकाला गया। लगभग एक सेकंड पीछे।"
  }
 }

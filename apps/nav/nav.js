@@ -325,7 +325,8 @@ function startGps() {
     const f = JSON.parse(e.data);
     state.gps = f;
     gpsChip(f);
-    if (!(f.mode >= 2) || f.lat == null) { $('speed').textContent = '--'; return; }
+    if (!(f.mode >= 2) || f.lat == null) { $('speed').textContent = '--'; gMeter(null); return; }
+    gMeter(state.gpsSuspect ? null : f);
     if (!fixGood(f)) return;
     onFix([f.lon, f.lat], f.track, f.speed || 0);
     firstFixRoute([f.lon, f.lat]);
@@ -394,6 +395,56 @@ async function trafficCheck(remaining) {
       logEvent('traffic_eta', { was_s: Math.round(now), now_s: Math.round(next), traffic: r.traffic });
     }
   } finally { state.rerouting = false; }
+}
+// ------------------------------------------------------------------ the g-force meter (Settings > Driving)
+// A dot for the force felt in the seat (bin/hu_gforce.py, from the GPS's speed and heading): braking pushes it
+// up, speeding up down, a corner to the side you're pushed. Each new value glides in over GM_GLIDE ms and
+// leaves a trail that fades over GM_TRAIL_S, so a corner draws its shape. Rings at 0.25 / 0.5 / 0.75 g, the
+// edge GM_FULL; the dot green, amber past 0.5 g, red past 0.7 g. Hidden with no fix (or one not believed).
+const GM_FULL = 0.8, GM_TRAIL_S = 6, GM_GLIDE = 500, GM_GONE = 5000;
+const gm = { pts: [], from: { x: 0, y: 0 }, to: { x: 0, y: 0 }, at: 0, t0: 0, raf: 0, seen: 0 };
+const gmOn = () => !!state.settings?.gMeter && !PREVIEW;
+function gMeter(f) {
+  const el = $('gMeter'); if (!el) return;
+  const now = performance.now();
+  if (!gmOn()) { el.classList.add('hidden'); return; }
+  if (!f?.g) { if (now - gm.seen > GM_GONE) el.classList.add('hidden'); return; }
+  gm.seen = now; el.classList.remove('hidden');
+  gm.from = gmAt(now); gm.to = { x: f.g.x, y: f.g.y, g: f.g.g }; gm.t0 = now;
+  $('gVal').textContent = `${f.g.g.toFixed(2)} g`;
+  if (!gm.raf) gm.raf = requestAnimationFrame(gmFrame);
+}
+function gmAt(now) {                                   // where the dot is drawn at `now` (gliding to the newest value)
+  const k = Math.min(1, (now - gm.t0) / GM_GLIDE), e = k * (2 - k);
+  return { x: gm.from.x + (gm.to.x - gm.from.x) * e, y: gm.from.y + (gm.to.y - gm.from.y) * e };
+}
+function gmFrame(now) {
+  const p = gmAt(now); gm.pts.push({ x: p.x, y: p.y, t: now });
+  while (gm.pts.length && now - gm.pts[0].t > GM_TRAIL_S * 1000) gm.pts.shift();
+  gmDraw(p, now);
+  gm.raf = now - gm.t0 < GM_GLIDE ? requestAnimationFrame(gmFrame) : 0;     // (only while gliding: no steady redraw)
+}
+function gmDraw(p, now) {
+  const c = $('gCanvas'), ctx = c.getContext('2d'), dpr = window.devicePixelRatio || 1;
+  const W = c.clientWidth || 120; if (c.width !== Math.round(W * dpr)) { c.width = c.height = Math.round(W * dpr); }
+  const css = getComputedStyle(document.body), muted = css.getPropertyValue('--muted').trim() || '#888', accent = css.getPropertyValue('--accent').trim() || '#0ff';
+  const R = W / 2 - 4, cx = W / 2, cy = W / 2, px = (g) => g / GM_FULL * R;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, W);
+  ctx.strokeStyle = muted; ctx.lineWidth = 1;
+  for (const r of [0.25, 0.5, 0.75]) { ctx.globalAlpha = r === 0.5 ? 0.55 : 0.3; ctx.beginPath(); ctx.arc(cx, cy, px(r), 0, 2 * Math.PI); ctx.stroke(); }
+  ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.moveTo(cx - R, cy); ctx.lineTo(cx + R, cy); ctx.moveTo(cx, cy - R); ctx.lineTo(cx, cy + R); ctx.stroke();
+  const clamp = (q) => { const m = Math.hypot(q.x, q.y), s = m > GM_FULL ? GM_FULL / m : 1; return [cx + px(q.x * s), cy - px(q.y * s)]; };
+  ctx.strokeStyle = accent; ctx.lineWidth = 3; ctx.lineCap = 'round';
+  for (let i = 1; i < gm.pts.length; i++) {           // the trail: older is fainter
+    const a = gm.pts[i - 1], b = gm.pts[i];
+    ctx.globalAlpha = 0.7 * Math.max(0, 1 - (now - b.t) / (GM_TRAIL_S * 1000));
+    const [x0, y0] = clamp(a), [x1, y1] = clamp(b);
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  }
+  const g = Math.hypot(p.x, p.y), [dx, dy] = clamp(p);
+  ctx.globalAlpha = 1; ctx.fillStyle = g >= 0.7 ? '#ff4d4d' : g >= 0.5 ? '#ffb020' : '#3ddc84';
+  ctx.beginPath(); ctx.arc(dx, dy, 7, 0, 2 * Math.PI); ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.stroke();
 }
 // No position for more than 20 s: say what the GPS is doing (satellites seen, how long), so a long first fix
 // after the car sat for hours isn't taken for a frozen head unit - and restarting doesn't help it.
@@ -1567,6 +1618,7 @@ async function showMap() {
   if ((s.mapView || 'bird') !== state.view) applyView(s.mapView);
   $('speedUnit').textContent = state.units === 'imperial' ? 'mph' : 'km/h';
   if (s.theme && s.theme !== state.theme?.id) await setTheme(s.theme, false); else applyNight();
+  if (!gmOn()) $('gMeter').classList.add('hidden');      // (G-force meter off in Settings > Driving: gone at once; on: with the next fix)
   if (state.route) guide();
 }
 function setupRail() {

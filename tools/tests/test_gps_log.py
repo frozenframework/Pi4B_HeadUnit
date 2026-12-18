@@ -2,13 +2,14 @@
 many satellites and how strong their signal), and once a minute how it's doing - to tell a receiver that
 can't see the sky (in the dash, a parking garage) from anything else. The map says what the GPS is doing
 when there's no position for a while, instead of looking frozen."""
-import asyncio, json, re, time
+import asyncio, json, re, sys, time
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "bin")); import hu_gforce
 br = (ROOT / "bin/hu-bridge.py").read_text()
 code = br[br.index("class GPS:"):br.index("gps = GPS()")]
 logged = []
-g = {"time": time, "json": json, "asyncio": asyncio, "usage": lambda e, **f: logged.append((e, f)), "gnss_of": lambda s: "GPS"}
+g = {"time": time, "json": json, "asyncio": asyncio, "usage": lambda e, **f: logged.append((e, f)), "gnss_of": lambda s: "GPS", "hu_gforce": hu_gforce}
 exec(code, g)
 G = g["GPS"](); G.connected = True
 sky = {"class": "SKY", "satellites": [{"used": True, "ss": 38}, {"used": True, "ss": 30}, {"used": False, "ss": 20}, {"used": True, "ss": 34}]}
