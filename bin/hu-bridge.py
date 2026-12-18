@@ -92,7 +92,8 @@ DEFAULT_SETTINGS = {"theme": C("DEFAULT_THEME", "neon-overdrive"), "units": "imp
                     "display": {"level": 100, "auto": True, "day": 100, "night": 45, "method": "auto"}, "radio": {"band": "FM", "FM": 101100, "AM": 740,
                     "presets": {"FM": [], "AM": []}},
                     "btSpeaker": None, "btSpeakers": [], "btSpeakerAuto": True, "btDriver": "car", "btCarToo": False,
-                    "btLowDelay": True, "mic": "auto", "traffic": True, "gMeter": C("G_METER", "0") == "1"}
+                    "btLowDelay": True, "mic": "auto", "traffic": True, "gMeter": C("G_METER", "0") == "1",
+                    "focusMode": C("FOCUS_MODE", "1") == "1"}
 
 def read_json(p, default):
     try:
@@ -823,8 +824,9 @@ async def match(request):
     body = await request.json(); t0 = time.time()
     try: out = await asyncio.get_running_loop().run_in_executor(None, one_at_a_time(do_match), body)
     except Exception as e: out = {"ok": False, "why": "error", "message": str(e)[:200]}
-    usage("match", ms=int((time.time() - t0) * 1000), ok=bool(out.get("ok")), why=out.get("why"), off_m=out.get("off_m"), road_m=out.get("road_m"),
-          **({"msg": out["message"][:120]} if out.get("why") == "error" else {}))   # (no positions)
+    if body.get("for") != "limit":                 # (focus mode's speed-limit look every few seconds isn't logged)
+        usage("match", ms=int((time.time() - t0) * 1000), ok=bool(out.get("ok")), why=out.get("why"), off_m=out.get("off_m"), road_m=out.get("road_m"),
+              **({"msg": out["message"][:120]} if out.get("why") == "error" else {}))   # (no positions)
     return web.json_response(out)
 
 async def route_options(request):

@@ -35,7 +35,7 @@ def way(nodes, tags): w.add_way(W(id=next(wids), nodes=nodes, tags=tags))
 X, y0, y1, dx, K = -95.45, 30.30, 30.40, 0.0005, 50       # 11 km of highway; lanes ~50 m apart
 cols = {"nb": X, "sb": X - dx * 1.2, "nbf": X + dx, "sbf": X - dx * 2.2}
 P = {c: [node(x, y0 + (y1 - y0) * k / K) for k in range(K + 1)] for c, x in cols.items()}
-way(P["nb"], {"highway": "motorway", "oneway": "yes", "name": "I-45 N"})
+way(P["nb"], {"highway": "motorway", "oneway": "yes", "name": "I-45 N", "maxspeed": "70 mph"})
 way(P["sb"][::-1], {"highway": "motorway", "oneway": "yes", "name": "I-45 S"})
 way(P["nbf"], {"highway": "primary", "oneway": "yes", "name": "I-45 N Frontage"})
 way(P["sbf"][::-1], {"highway": "primary", "oneway": "yes", "name": "I-45 S Frontage"})
@@ -54,7 +54,7 @@ actor = Actor(get_config(tile_extract=str(T / "valhalla_tiles.tar"), tile_dir=""
 lat = lambda k: y0 + (y1 - y0) * k / K
 drift = [[X + (dx if i >= 17 else 0) + 0.00002 * (-1) ** i, lat(10 + i * 0.13), 1000 + i, 12] for i in range(20)]
 m = M.match(actor, drift)
-assert m["ok"] and m["road"] == "I-45 N" and abs(m["pos"][0] - X) < 0.0001 and m["off_m"] > 35 and min(m["heading"], 360 - m["heading"]) < 5, m
+assert m["ok"] and m["road"] == "I-45 N" and m["limit"] == 113 and abs(m["pos"][0] - X) < 0.0001 and m["off_m"] > 35 and min(m["heading"], 360 - m["heading"]) < 5, m
 dest = {"lon": X, "lat": y1 - 0.001}
 first = lambda loc: json.loads(actor.route(json.dumps({"locations": [loc, dest], "costing": "auto"})))["trip"]["legs"][0]["maneuvers"][0].get("street_names")
 naive = first({"lon": drift[-1][0], "lat": drift[-1][1], "heading": 0, "heading_tolerance": 45})
@@ -62,7 +62,7 @@ fixed = first({"lon": m["pos"][0], "lat": m["pos"][1], "heading": m["heading"], 
 assert naive == ["I-45 N Frontage"] and fixed == ["I-45 N"], (naive, fixed)
 print("3) a fix 50 m over on the frontage road: matched back to I-45 N (the old way started the new route on the frontage road)")
 exit_ = [[X + dx * min(1, max(0, 17 + i * 0.25 - 20)), lat(17 + i * 0.25), 2000 + i, 10] for i in range(20)]
-m = M.match(actor, exit_); assert m["ok"] and m["road"] == "I-45 N Frontage" and m["off_m"] < 10, m
+m = M.match(actor, exit_); assert m["ok"] and m["road"] == "I-45 N Frontage" and m["off_m"] < 10 and m["limit"] is None, m
 assert M.match(actor, drift[:3]) == {"ok": False, "why": "few_points"} and M.match(actor, [[X, lat(10), 1, 5]] * 6)["why"] == "not_moving"
 print("4) a real exit is matched to the frontage road; too few / standing-still fixes aren't matched")
 field = [[X + 0.004 * i / 19, lat(10 + i * 0.13), 3000 + i, 15] for i in range(20)]        # drifting 400 m into the field at highway speed

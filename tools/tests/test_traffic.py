@@ -226,7 +226,7 @@ api = br[br.index("async def traffic_api"):br.index("def decode_polyline6")]
 assert "k.isalnum() and 16 <= len(k) <= 64" in api and "mode=0o600" in api and "TRAFFIC.status" in api and "settings.json" not in api
 assert 'if e.get("event") == "route_end": TRAFFIC.end_route()' in br and "gps.on_fix = lambda f: TRAFFIC.fix(" in br
 assert "async function trafficCheck(remaining)" in nav and "nav.traffic_faster" in nav and "secs = base * (state.etaAdj || 1)" in nav
-assert "'traffic', 'gMeter']) {" in th and "function wireTraffic()" in th and 'id="traffic"' in html and 'id="trafficKey"' in html
+assert "'traffic', 'gMeter', 'focusMode']) {" in th and "function wireTraffic()" in th and 'id="traffic"' in html and 'id="trafficKey"' in html
 assert 'id="traffic"' in html.split('<section id="drive"')[1].split("</section>")[0], "the switch is on the Driving page"
 diag = (ROOT / "bin/hu-diag.sh").read_text(); assert "headunit-traffic.json" in diag and "TomTom key: set" in diag and "cat \"$H/.config/headunit/traffic-key" not in diag
 assert "/var/lib/headunit/traffic" in (ROOT / "setup.d/80-nav.sh").read_text()

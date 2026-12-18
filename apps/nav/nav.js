@@ -325,7 +325,7 @@ function startGps() {
     const f = JSON.parse(e.data);
     state.gps = f;
     gpsChip(f);
-    if (!(f.mode >= 2) || f.lat == null) { $('speed').textContent = '--'; gMeter(null); return; }
+    if (!(f.mode >= 2) || f.lat == null) { $('speed').textContent = '--'; gMeter(null); focusNoFix(); return; }
     gMeter(state.gpsSuspect ? null : f);
     if (!fixGood(f)) return;
     onFix([f.lon, f.lat], f.track, f.speed || 0);
@@ -396,6 +396,69 @@ async function trafficCheck(remaining) {
     }
   } finally { state.rerouting = false; }
 }
+// ------------------------------------------------------------------ focus mode while driving (Settings > Driving)
+// Moving (over FOCUS_ON_SPEED for FOCUS_ON_S s): the screen keeps what helps you drive - the next turns, the
+// speed with the road's speed limit, the arrival time, music and call buttons - and what needs reading or
+// typing waits until you stop: search and its keyboard, dropping a pin, skins, Settings, the address book,
+// changing saved places, Hudiy's call screen. Tapping one says "Available when stopped" (and "or tap the
+// mic" when voice commands are ready). Background notices (contacts syncing) stay hidden. Parked
+// (under FOCUS_OFF_SPEED for FOCUS_OFF_S s, or no GPS for FOCUS_NOFIX_S s): everything is back.
+// Why: what distracts on a car screen is reading and typing, not looking at a map - a glance of
+// 2 seconds or less is the aim (NHTSA's driver-distraction guidelines).
+const FOCUS_ON_SPEED = 4.5, FOCUS_ON_S = 5, FOCUS_OFF_SPEED = 1, FOCUS_OFF_S = 30, FOCUS_NOFIX_S = 60;
+const LIMIT_EVERY = 5000, LIMIT_KEEP = 20000, LIMIT_TRAIL_S = 10, OVER_MPH = 5, OVER_KPH = 8;
+const focusAllowed = () => state.settings?.focusMode !== false && !PREVIEW && !SIM;
+function focusTick(speed, now = Date.now()) {
+  const f = state.focusT || (state.focusT = { fast: 0, slow: 0, fix: now });
+  f.fix = now;
+  if (speed >= FOCUS_ON_SPEED) { f.fast = f.fast || now; f.slow = 0; } else f.fast = 0;
+  if (speed < FOCUS_OFF_SPEED) f.slow = f.slow || now; else if (speed >= FOCUS_OFF_SPEED) f.slow = 0;
+  if (!state.focus && f.fast && now - f.fast >= FOCUS_ON_S * 1000 && focusAllowed()) setFocus(true);
+  else if (state.focus && ((f.slow && now - f.slow >= FOCUS_OFF_S * 1000) || !focusAllowed())) setFocus(false);
+  if (state.focus) limitTick(now);
+}
+function focusNoFix(now = Date.now()) {               // no position: focus ends after a while (parked in a garage)
+  if (state.focus && state.focusT && now - state.focusT.fix > FOCUS_NOFIX_S * 1000) setFocus(false);
+}
+function setFocus(on) {
+  if (!!state.focus === on) return;
+  state.focus = on; document.body.classList.toggle('focus', on);
+  logEvent('focus', { on });
+  if (on) {                                            // what was open for reading or typing closes
+    ['searchPanel', 'themePanel', 'bookPanel', 'chooser'].forEach(id => $(id)?.classList.add('hidden'));
+    if (currentApp === 'settings') showMap();
+  } else { state.limit = null; paintLimit(); }
+  if (state.route) guide();
+}
+// a control that waits until the car stops: true (and says so) while focused
+function focusBlocked(what) {
+  if (!state.focus) return false;
+  toast(t(state.listenReady ? 'nav.focus_blocked_mic' : 'nav.focus_blocked'), 3500);
+  logEvent('focus_blocked', { what });
+  return true;
+}
+// the road's speed limit (bin/hu_match.py: OpenStreetMap's maxspeed), looked up every LIMIT_EVERY while focused
+async function limitTick(now) {
+  if (state.limitBusy || now - (state.limitAt || 0) < LIMIT_EVERY || state.rerouting || state.speed < 3) { paintLimit(); return; }
+  state.limitBusy = true; state.limitAt = now;
+  try {
+    const trail = state.trail.filter(f => Date.now() / 1000 - f[2] <= LIMIT_TRAIL_S);
+    const m = trail.length >= 4 ? await api('/api/match', { json: { trail, for: 'limit' } }).catch(() => null) : null;
+    if (m?.ok) { state.limit = m.limit || null; state.limitSeen = Date.now(); }
+  } finally { state.limitBusy = false; paintLimit(); }
+}
+function paintLimit() {
+  const el = $('speedLimit'); if (!el) return;
+  const kph = state.focus && state.limit && Date.now() - (state.limitSeen || 0) < LIMIT_KEEP ? state.limit : null;
+  if (!kph) { el.classList.add('hidden'); $('speedo').classList.remove('over'); return; }
+  const imperial = state.units === 'imperial';
+  const shown = imperial ? Math.round(kph / 1.609344 / 5) * 5 : kph;         // (a "70 mph" sign is 113 km/h in the map)
+  const now = imperial ? state.speed * 2.23694 : state.speed * 3.6;
+  el.textContent = shown; el.classList.remove('hidden');
+  $('speedo').classList.toggle('over', now > shown + (imperial ? OVER_MPH : OVER_KPH));
+}
+// --------------------------------------------------------------- end of focus mode
+
 // ------------------------------------------------------------------ the g-force meter (Settings > Driving)
 // A dot for the force felt in the seat (bin/hu_gforce.py, from the GPS's speed and heading): braking pushes it
 // up, speeding up down, a corner to the side you're pushed. Each new value glides in over GM_GLIDE ms and
@@ -477,6 +540,7 @@ function onFix(p, track, speed) {
   newFix(held ? p : onRouteLine(p), state.heading, speed, now, shown);
   const mph = state.units === 'imperial' ? speed * 2.23694 : speed * 3.6;
   $('speed').textContent = Math.round(mph);
+  focusTick(speed);
   if (state.route) guide();
 }
 
@@ -1033,7 +1097,8 @@ function guide() {
   $('manIcon').innerHTML = manIcon(next);
   $('manDist').textContent = fmtDist(toNext, state.units);
   $('manText').textContent = phrase(next);
-  $('thenRow').textContent = then && toNext < 600 ? t('nav.then', { text: phrase(then) }) : (next.streets[0] ? t('nav.on_street', { street: next.streets[0] }) : '');
+  // (focus mode: the turn after the next one, further out - one glance, two turns)
+  $('thenRow').textContent = then && toNext < (state.focus ? 1600 : 600) ? t('nav.then', { text: phrase(then) }) : (next.streets[0] ? t('nav.on_street', { street: next.streets[0] }) : '');
   const base = rt.summary.time * (remaining / (total || 1)); state.etaBase = base;
   const secs = base * (state.etaAdj || 1);          // (traffic on the way since the route was made: trafficCheck)
   trafficCheck(remaining);
@@ -1233,6 +1298,7 @@ function setupLongPress() {
   }
 }
 function pick(lngLat) {
+  if (focusBlocked('pin')) return;
   const gas = state.map.getLayer('hu-fuel') && state.map.queryRenderedFeatures(state.map.project(lngLat), { layers: ['hu-fuel'] })[0];
   if (gas) { showFuel({ ...gas.properties, lon: gas.geometry.coordinates[0], lat: gas.geometry.coordinates[1] }); return; }
   const feats = state.map.queryRenderedFeatures(state.map.project(lngLat), { layers: ['pois', 'roads_labels_major', 'roads_labels_minor'].filter(l => state.map.getLayer(l)) });
@@ -1386,6 +1452,7 @@ function goPlace(p) { closeSheets(); chooseRoute({ name: p.name, lnglat: p.lngla
 
 // Home / Work / ...: set it to where the car is, or find it with search
 async function setLabel(label, existing) {
+  if (focusBlocked('place_edit')) return;
   const opts = [{ value: 'here', label: t('nav.here_now'), icon: 'here' }, { value: 'search', label: t('nav.search_it'), icon: 'search' },
                 { value: 'book', label: t('nav.from_book'), icon: 'book' }];
   if (existing) opts.push({ value: 'remove', label: t('common.remove'), danger: true });
@@ -1473,6 +1540,7 @@ const BOOK_ICON = '<svg viewBox="0 0 24 24"><path d="M5 3h12a2 2 0 0 1 2 2v14a2 
 const BACK_ICON = '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>';
 const addrLabel = (l) => ({ home: t('nav.home'), work: t('nav.work') })[l] || t('nav.k_contact');
 async function openBook(assign = null) {
+  if (focusBlocked('book')) return;
   state.bookAssign = assign;
   const [r, pl] = await Promise.all([api('/api/contacts/book').catch(() => null), api('/api/places').catch(() => null)]);
   if (pl) PLACES = pl;
@@ -1552,6 +1620,7 @@ async function pickContact(c) {
   showDest(d);
 }
 async function clearHistory() {
+  if (focusBlocked('history')) return;
   const ok = await choose(t('nav.clear_history_q'), [{ value: 'yes', label: t('nav.clear_history'), danger: true }, { value: null, label: t('common.cancel') }]);
   if (!ok) return;
   await placesApi({ op: 'clear_history' }); toast(t('nav.history_cleared')); openFavorites();
@@ -1592,6 +1661,7 @@ let currentApp = 'map', settingsLang = null;
 function railOn(id) { document.querySelectorAll('[data-app-btn]').forEach(b => b.classList.toggle('on', b.dataset.appBtn === id)); }
 function openApp(id, query = '') {
   if (id === 'map') { showMap(); return; }
+  if (id === 'settings' && focusBlocked('settings')) return;
   closeSheets();
   const layer = $('appLayer');
   let f = layer.querySelector(`iframe[data-app="${id}"]`);
@@ -1618,7 +1688,8 @@ async function showMap() {
   if ((s.mapView || 'bird') !== state.view) applyView(s.mapView);
   $('speedUnit').textContent = state.units === 'imperial' ? 'mph' : 'km/h';
   if (s.theme && s.theme !== state.theme?.id) await setTheme(s.theme, false); else applyNight();
-  if (!gmOn()) $('gMeter').classList.add('hidden');      // (G-force meter off in Settings > Driving: gone at once; on: with the next fix)
+  if (!gmOn()) $('gMeter').classList.add('hidden');
+  if (!focusAllowed()) setFocus(false);                  // (Focus mode turned off in Settings: everything back now)      // (G-force meter off in Settings > Driving: gone at once; on: with the next fix)
   if (state.route) guide();
 }
 function setupRail() {
@@ -1628,7 +1699,7 @@ function setupRail() {
   });
   $('btRail').querySelector('.ico').innerHTML = SOUND_ICON; $('btRail').onclick = openBtQuick;
   setupMixer();
-  $('btQuickMore').onclick = () => openApp('settings', '&page=sound');
+  $('btQuickMore').onclick = () => { if (!focusBlocked('settings')) openApp('settings', '&page=sound'); };
 }
 const openSettings = () => openApp('settings');
 
@@ -1795,7 +1866,7 @@ function setupPhone() {
   $('phoneBtn').innerHTML = PHONE_ICON; $('npPrev').innerHTML = icons.prev; $('npNext').innerHTML = icons.next; $('npPlay').innerHTML = icons.play;
   $('phoneBtn').onclick = () => api('/api/phone/show', { json: {} }).catch(() => {});
   $('cbAnswer').innerHTML = CALL_ICON; $('cbEnd').innerHTML = CALL_ICON;
-  $('cbAnswer').onclick = () => callAct('answer'); $('cbEnd').onclick = () => callAct('end'); $('cbCircle').onclick = () => callAct('open');
+  $('cbAnswer').onclick = () => callAct('answer'); $('cbEnd').onclick = () => callAct('end'); $('cbCircle').onclick = () => { if (!focusBlocked('call_screen')) callAct('open'); };
   $('nowPlaying').querySelector('.npText').onclick = () => api('/api/phone/show', { json: {} }).catch(() => {});
   $('npPlay').onclick = () => api('/api/phone/toggle', { json: {} }).then(phoneTick).catch(() => {});
   $('npPrev').onclick = () => api('/api/phone/previous', { json: {} }).catch(() => {});
@@ -1869,20 +1940,20 @@ async function main() {
 
   $('searchBtn').innerHTML = icons.search; $('favBtn').innerHTML = icons.star; $('centerBtn').innerHTML = icons.center; $('themeBtn').innerHTML = PALETTE_ICON;
   $('destFav').innerHTML = icons.star; document.querySelectorAll('.closeBtn').forEach(b => { b.innerHTML = icons.close; b.onclick = closeSheets; });
-  $('searchBtn').onclick = () => { buildKeyboard(); $('searchPanel').classList.remove('hidden'); };
+  $('searchBtn').onclick = () => { if (focusBlocked('search')) return; buildKeyboard(); $('searchPanel').classList.remove('hidden'); };
   $('favBtn').onclick = openFavorites;
   $('clearHist').onclick = clearHistory;
   $('bookBtn').insertAdjacentHTML('afterbegin', BOOK_ICON); $('bookBtn').onclick = () => openBook();
   $('fuelBtn').insertAdjacentHTML('afterbegin', FUEL_ICON); $('fuelBtn').onclick = openFuel;
   $('searchBtn').addEventListener('click', () => { if (query.trim().length < 2) searchIdle(); });
   $('bookBack').innerHTML = BACK_ICON; $('bookBack').onclick = () => { state.bookAssign = null; $('bookPanel').classList.add('hidden'); openFavorites(); };
-  $('themeBtn').onclick = openThemes;
+  $('themeBtn').onclick = () => { if (!focusBlocked('skins')) openThemes(); };
   $('moreSettings').onclick = openSettings;
   $('viewBtn').onclick = toggleView;
   $('centerBtn').onclick = () => { state.follow = true; if (state.pos) camera(); else toast(gpsWaiting()); };
   $('endBtn').onclick = () => endRoute(false);
   $('micBtn').innerHTML = MIC_ICON; $('micBtn').onclick = micTap; $('undoBtn').onclick = voiceUndo;
-  if (!PREVIEW && !SIM) api('/api/listen').then(l => { if (l?.on) $('micBtn').classList.remove('hidden'); }).catch(() => {});   // (LISTEN=0: no button)
+  if (!PREVIEW && !SIM) api('/api/listen').then(l => { if (l?.on) $('micBtn').classList.remove('hidden'); state.listenReady = l?.on && l.state === 'ready'; }).catch(() => {});   // (LISTEN=0: no button)
   $('destCancel').onclick = () => $('destSheet').classList.add('hidden');
   $('routeStyle').onclick = toggleStyle;
   $('privacyBtn').onclick = togglePrivacy;

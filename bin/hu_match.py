@@ -10,7 +10,9 @@ frontage road a second later without an exit ramp, so the jump is put back on th
 then either keeps the route (the matched spot is on it: GPS drift, no reroute) or routes from the matched
 spot, on the road the car is on, in its direction.
 
-    match(actor, trail) -> {"ok", "pos": [lon, lat], "heading", "off_m", "road"} or {"ok": False, "why", "road_m"}
+    match(actor, trail) -> {"ok", "pos": [lon, lat], "heading", "off_m", "road", "limit"} or {"ok": False, "why", "road_m"}
+limit: that road's posted speed limit in km/h from the map (OpenStreetMap maxspeed), None where it isn't known
+(the map's focus mode shows it beside the speed).
 why: "no_path" - no drivable path fits the fixes (a car can't do that: the GPS is off, e.g. drifting across a
 field next to the highway), "off_road" - no road near the fixes at all, "few_points" / "not_moving".
 road_m: how far the newest fix is from the nearest road (when it could be found).
@@ -19,7 +21,7 @@ trail: [[lon, lat, unix time, eph or None], ...], oldest first (positions are us
 import json, math
 
 MIN_POINTS = 4
-ATTRS = ["edge.begin_heading", "edge.end_heading", "edge.names", "edge.length",
+ATTRS = ["edge.begin_heading", "edge.end_heading", "edge.names", "edge.length", "edge.speed_limit",
          "matched.point", "matched.type", "matched.edge_index", "matched.distance_from_trace_point",
          "matched.distance_along_edge"]
 
@@ -70,8 +72,13 @@ def match(actor, trail):
         if len(mp) - 1 - i > 3: break                         # (only old fixes matched: not where the car is now)
         pos = [m["lon"], m["lat"]]
         return {"ok": True, "pos": pos, "heading": _heading(e, frac), "off_m": round(_dist(pos, trail[-1][:2]), 1),
-                "age": len(mp) - 1 - i, "road": (e.get("names") or [None])[0]}
+                "age": len(mp) - 1 - i, "road": (e.get("names") or [None])[0], "limit": limit_of(e)}
     return {"ok": False, "why": "no_path", "road_m": road_distance(actor, trail[-1])}
+
+def limit_of(e):
+    """The edge's posted limit in km/h, or None (0 = not in the map; Valhalla's "unlimited" is 255)."""
+    v = e.get("speed_limit")
+    return int(v) if isinstance(v, (int, float)) and 0 < v < 200 else None
 
 def road_distance(actor, p):
     """Metres from a fix to the nearest road a car can use (None if there's none to find)."""
