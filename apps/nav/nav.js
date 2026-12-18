@@ -406,7 +406,8 @@ async function trafficCheck(remaining) {
 // ------------------------------------------------------------------ focus mode while driving (Settings > Driving)
 // Moving (over FOCUS_ON_SPEED for FOCUS_ON_S s): the screen keeps what helps you drive - the next turns, the
 // speed with the road's speed limit, the arrival time, music and call buttons, and search (always there, by
-// choice) - and what else needs reading or typing waits until you stop: dropping a pin, skins, Settings, the address book,
+// choice), and Settings and skins (all settings can be changed while moving) - and what else needs reading or
+// typing waits until you stop: dropping a pin, the address book,
 // changing saved places, Hudiy's call screen. Tapping one says "Available when stopped" (and "or tap the
 // mic" when voice commands are ready). Background notices (contacts syncing) stay hidden. Parked
 // (under FOCUS_OFF_SPEED for FOCUS_OFF_S s, or no GPS for FOCUS_NOFIX_S s): everything is back.
@@ -432,8 +433,7 @@ function setFocus(on) {
   state.focus = on; document.body.classList.toggle('focus', on);
   logEvent('focus', { on });
   if (on) {                                            // what was open for reading or typing closes
-    ['themePanel', 'bookPanel', 'chooser'].forEach(id => $(id)?.classList.add('hidden'));   // (search stays: it's always available)
-    if (currentApp === 'settings') showMap();
+    ['bookPanel', 'chooser'].forEach(id => $(id)?.classList.add('hidden'));   // (search, skins and Settings stay: always available)
   } else { state.limit = null; paintLimit(); }
   if (state.route) guide();
 }
@@ -1473,7 +1473,6 @@ function goPlace(p) { closeSheets(); chooseRoute({ name: p.name, lnglat: p.lngla
 
 // Home / Work / ...: set it to where the car is, or find it with search
 async function setLabel(label, existing) {
-  if (focusBlocked('place_edit')) return;
   const opts = [{ value: 'here', label: t('nav.here_now'), icon: 'here' }, { value: 'search', label: t('nav.search_it'), icon: 'search' },
                 { value: 'book', label: t('nav.from_book'), icon: 'book' }];
   if (existing) opts.push({ value: 'remove', label: t('common.remove'), danger: true });
@@ -1641,7 +1640,6 @@ async function pickContact(c) {
   showDest(d);
 }
 async function clearHistory() {
-  if (focusBlocked('history')) return;
   const ok = await choose(t('nav.clear_history_q'), [{ value: 'yes', label: t('nav.clear_history'), danger: true }, { value: null, label: t('common.cancel') }]);
   if (!ok) return;
   await placesApi({ op: 'clear_history' }); toast(t('nav.history_cleared')); openFavorites();
@@ -1682,7 +1680,6 @@ let currentApp = 'map', settingsLang = null;
 function railOn(id) { document.querySelectorAll('[data-app-btn]').forEach(b => b.classList.toggle('on', b.dataset.appBtn === id)); }
 function openApp(id, query = '') {
   if (id === 'map') { showMap(); return; }
-  if (id === 'settings' && focusBlocked('settings')) return;
   closeSheets();
   const layer = $('appLayer');
   let f = layer.querySelector(`iframe[data-app="${id}"]`);
@@ -1720,7 +1717,7 @@ function setupRail() {
   });
   $('btRail').querySelector('.ico').innerHTML = SOUND_ICON; $('btRail').onclick = openBtQuick;
   setupMixer();
-  $('btQuickMore').onclick = () => { if (!focusBlocked('settings')) openApp('settings', '&page=sound'); };
+  $('btQuickMore').onclick = () => openApp('settings', '&page=sound');
 }
 const openSettings = () => openApp('settings');
 
@@ -1973,7 +1970,7 @@ async function main() {
   $('fuelBtn').insertAdjacentHTML('afterbegin', FUEL_ICON); $('fuelBtn').onclick = openFuel;
   $('searchBtn').addEventListener('click', () => { if (query.trim().length < 2) searchIdle(); });
   $('bookBack').innerHTML = BACK_ICON; $('bookBack').onclick = () => { state.bookAssign = null; $('bookPanel').classList.add('hidden'); openFavorites(); };
-  $('themeBtn').onclick = () => { if (!focusBlocked('skins')) openThemes(); };
+  $('themeBtn').onclick = openThemes;                 // (skins and Settings: changeable while driving too)
   $('moreSettings').onclick = openSettings;
   $('viewBtn').onclick = toggleView;
   $('centerBtn').onclick = () => { state.follow = true; if (state.pos) camera(); else toast(gpsWaiting()); };
