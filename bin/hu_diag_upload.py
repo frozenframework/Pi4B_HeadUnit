@@ -30,14 +30,19 @@ MAX_MB = 50
 UPLOAD_EVERY = 300
 PER_RUN = 5
 BUNDLE_RE = re.compile(r"^headunit-diag-[A-Za-z0-9._-]+\.tar\.gz$")
+TRACK_RE = re.compile(r"^track-[A-Za-z0-9._-]+\.tar\.gz$")
 RECIPIENT_RE = re.compile(r"^age1[0-9a-z]{58}$")
 REPO_RE = re.compile(r"^(git@github\.com:|ssh://git@ssh\.github\.com:443/)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git$")
 VEHICLE_RE = re.compile(r"^[a-z0-9_-]{1,30}$")
 
 class Uploader:
-    def __init__(self, folder, diag_dir, vehicle="", run=subprocess.run, allow_local=False):
+    def __init__(self, folder, diag_dir, vehicle="", run=subprocess.run, allow_local=False, kind="diag"):
+        """kind "diag": diagnostics bundles to <vehicle>/; "track": track sessions (bin/hu_track.py) to <vehicle>/track/
+        - the same repo, key and Mac; their own list of what's been sent."""
         self.dir, self.diag = Path(folder), Path(diag_dir)
         self.vehicle, self.run, self.allow_local = vehicle, run, allow_local
+        self.glob, self.pat, self.sub, self.status_name = (("track-*.tar.gz", TRACK_RE, "track/", "status-track.json") if kind == "track"
+                                                           else ("headunit-diag-*.tar.gz", BUNDLE_RE, "", "status.json"))
         self.key, self.kh = self.dir / "id_ed25519", self.dir / "known_hosts"
 
     # ---------------------------------------------------------------- set-up (from the Mac, over SSH)
@@ -72,17 +77,17 @@ class Uploader:
 
     # ---------------------------------------------------------------- status
     def status(self):
-        try: s = json.loads((self.dir / "status.json").read_text())
+        try: s = json.loads((self.dir / self.status_name).read_text())
         except (OSError, ValueError): s = {}
         return s if isinstance(s, dict) else {}
 
     def _save(self, s):
         self.dir.mkdir(parents=True, exist_ok=True)
-        tmp = self.dir / "status.json.tmp"; tmp.write_text(json.dumps(s)); os.replace(tmp, self.dir / "status.json")
+        tmp = self.dir / (self.status_name + ".tmp"); tmp.write_text(json.dumps(s)); os.replace(tmp, self.dir / self.status_name)
 
     def pending(self):
         done = self.status().get("uploaded") or {}
-        fs = [p for p in self.diag.glob("headunit-diag-*.tar.gz") if BUNDLE_RE.match(p.name) and p.name not in done]
+        fs = [p for p in self.diag.glob(self.glob) if self.pat.match(p.name) and p.name not in done]
         return sorted(fs, key=lambda p: p.stat().st_mtime)
 
     def summary(self):
@@ -112,7 +117,7 @@ class Uploader:
             g = Path(t) / "g"; g.mkdir()
             self._git(g, "init", "-q")
             self._git(g, "remote", "add", "origin", c["repo"])
-            path = f"{c['vehicle']}/{bundle.name}.age"
+            path = f"{c['vehicle']}/{self.sub}{bundle.name}.age"
             for attempt in range(3):
                 r = self._git(g, "fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", "main", check=False)
                 parent = None

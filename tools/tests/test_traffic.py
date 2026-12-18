@@ -224,15 +224,15 @@ assert '**({"date_time": {"type": 0}} if traffic_on() else {})' in br and '"traf
 assert 'cfg["mjolnir"]["traffic_extract"] = mt[1]' in br and 'app["traffic"] = asyncio.create_task(traffic_watch())' in br
 api = br[br.index("async def traffic_api"):br.index("def decode_polyline6")]
 assert "k.isalnum() and 16 <= len(k) <= 64" in api and "mode=0o600" in api and "TRAFFIC.status" in api and "settings.json" not in api
-assert 'if e.get("event") == "route_end": TRAFFIC.end_route()' in br and "gps.on_fix = lambda f: TRAFFIC.fix(" in br
+assert 'if e.get("event") == "route_end": TRAFFIC.end_route()' in br and "gps.on_fix = to_traffic" in br and "TRAFFIC.fix(f.get(\"lon\")" in br
 assert "async function trafficCheck(remaining)" in nav and "nav.traffic_faster" in nav and "secs = base * (state.etaAdj || 1)" in nav
-assert "'traffic', 'gMeter', 'focusMode']) {" in th and "function wireTraffic()" in th and 'id="traffic"' in html and 'id="trafficKey"' in html
+assert "'traffic', 'gMeter', 'focusMode'" in th and "function wireTraffic()" in th and 'id="traffic"' in html and 'id="trafficKey"' in html
 assert 'id="traffic"' in html.split('<section id="drive"')[1].split("</section>")[0], "the switch is on the Driving page"
 diag = (ROOT / "bin/hu-diag.sh").read_text(); assert "headunit-traffic.json" in diag and "TomTom key: set" in diag and "cat \"$H/.config/headunit/traffic-key" not in diag
 assert "/var/lib/headunit/traffic" in (ROOT / "setup.d/80-nav.sh").read_text()
 if shutil.which("node"):
     js = re.search(r"(const TRAFFIC_EVERY = .*?\nasync function trafficCheck\(remaining\) \{.*?\n\}\n)", nav, re.S).group(1) + r"""
-const SIM = false, PREVIEW = false;
+const SIM = false, PREVIEW = false, track = null;
 let now = 1e9; Date.now = () => now; const logs = []; const logEvent = (e, f) => logs.push([e, f]);
 const toast = () => {}, say = () => {}, t = (k, v) => k + JSON.stringify(v || {}); const camsOn = () => false, savedStyle = () => "fastest";
 let answer = null, began = null; const api = async (u, o) => u === '/api/route' ? answer : {};

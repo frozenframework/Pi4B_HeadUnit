@@ -72,7 +72,7 @@ assert "abs(now - before) > 1" in ms and "router.outputs_level(saved, car)" in m
 print("2b) the headphones' own volume at 100 % per connection, everyone's and the car's output at the saved Master; Hudiy's buttons become the new Master")
 
 br = (ROOT / "bin/hu-bridge.py").read_text()
-assert 'voices.gain = (mixer_levels(s)["narrator"] / 100) ** 3' in br and "--volume" not in br and 'add_route("*", "/api/mixer", mixer_api)' in br and "router.volumes(mixer_levels(s))" in br
+assert 'voices.gain = (mixer_levels(s)["narrator"] / 100) ** 3' in br and "--volume" not in br and 'add_route("*", "/api/mixer", mixer_api)' in br and "router.volumes(track_levels(mixer_levels(s)))" in br
 nav = (ROOT / "apps/nav/nav.js").read_text(); html = (ROOT / "apps/nav/index.html").read_text()
 assert 'data-i18n="nav.app_sound"' in html and 'id="mixer"' in html and 'id="btQuickList"' in html
 assert all(f"k: '{k}'" in nav for k in ("master", "music", "narrator", "calls")) and "api('/api/mixer', { json: { key: k" in nav

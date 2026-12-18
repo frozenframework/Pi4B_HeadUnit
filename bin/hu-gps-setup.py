@@ -30,6 +30,15 @@ And SBAS is turned on ($PMTK313,1: look for the correction satellites; $PMTK301,
 North America): corrections for the satellites' clock and orbit errors and the ionosphere, ~2-3 m instead of
 ~3-5 m with a clear view of the sky (the external antenna). Saved with its battery; no restart. SBAS_OFF=1 in
 headunit.conf leaves it as it is.
+
+    hu-gps-setup.py --rate 10       track mode (apps/nav/track.js through the bridge): as many fixes a second as
+    hu-gps-setup.py --rate 1        the receiver can give, and back to one when track mode ends
+  - Adafruit (MTK3339, at most 10 a second): 115200 baud first ($PMTK251 - at 9600 baud ten fixes a second
+    don't fit), then gpsd is told the new speed, then only RMC + GGA every fix (GSA / GSV once a second:
+    $PMTK314) and a fix every 100 ms ($PMTK220,100; $PMTK300,100). Back: $PMTK220,1000, $PMTK314,-1 (its
+    usual sentences); the baud rate stays (gpsd follows it).
+  - u-blox (VK-162 and M8+, at most 10 a second on GPS): UBX-CFG-RATE 100 ms (back: 1000 ms); USB, no baud.
+  The rate it was left at goes into /run/headunit-gps.json ("rate"); the map measures the fixes it gets.
 """
 import json, os, socket, struct, sys, time
 from pathlib import Path
@@ -255,7 +264,37 @@ def ublox8(dev, want):
     send(dev, ubx(0x06, 0x04, struct.pack("<HBB", 0x0000, 0x02, 0)))        # GNSS restart (hot) so it takes effect
     return want, ""
 
+def set_rate(hz):
+    """Track mode's fix rate on the receiver in use (/run/headunit-gps.json says which and what it is)."""
+    try: res = json.loads(OUT.read_text())
+    except (OSError, ValueError): log("rate: no receiver set up yet"); return 1
+    dev, chip = res.get("device"), res.get("chip")
+    if not dev: log("rate: no receiver"); return 1
+    hz = 10 if hz >= 10 else 5 if hz >= 5 else 1
+    if chip == "mtk":
+        g = None
+        if hz > 1:
+            send(dev, nmea("PMTK251,115200")); time.sleep(0.3)
+            try:                                              # gpsd follows the receiver to its new speed
+                g = Gpsd(); g.s.sendall(('?DEVICE={"path":"%s","bps":115200}\n' % dev).encode())
+                for _ in g.lines(3): pass
+            except OSError as e: log("rate: gpsd:", e)
+            send(dev, nmea("PMTK314,0,1,0,1,%d,%d,0,0,0,0,0,0,0,0,0,0,0,0,0" % (hz, hz)))
+            send(dev, nmea("PMTK220,%d" % (1000 // hz))); send(dev, nmea("PMTK300,%d,0,0,0,0" % (1000 // hz)))
+        else:
+            send(dev, nmea("PMTK220,1000")); send(dev, nmea("PMTK300,1000,0,0,0,0")); send(dev, nmea("PMTK314,-1"))
+        if g: g.close()
+    elif chip in ("ublox7", "ublox8"):
+        send(dev, ubx(0x06, 0x08, struct.pack("<HHH", 1000 // hz, 1, 1)))
+    else:
+        log(f"rate: {chip or 'unknown'} receiver: left as it is"); return 1
+    res["rate"] = hz; write(res)
+    return 0
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--rate":
+        try: sys.exit(set_rate(int(sys.argv[2])))
+        except ValueError: sys.exit("rate: a number of fixes a second")
     if len(sys.argv) != 2: sys.exit(__doc__)
     dev = sys.argv[1] if sys.argv[1].startswith("/") else "/dev/" + sys.argv[1]
     want = wanted(); vid = usb_vid(dev)

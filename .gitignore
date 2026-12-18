@@ -2,6 +2,7 @@
 out/
 # Diagnostics bundles fetched from a head unit (tools/get-diag.sh)
 diag/
+track-sessions/
 *.img
 *.img.xz
 *.part

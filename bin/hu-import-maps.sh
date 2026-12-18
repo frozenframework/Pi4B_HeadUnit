@@ -32,6 +32,7 @@ copy valhalla_tiles.tar routing
 copy search.sqlite search
 copy basemap.pmtiles maps
 copy landcover.bin maps              # land cover for scenic routes (maps/build-landcover.py)
+copy tracks.json.gz maps             # race tracks for track mode (maps/build-tracks.py)
 install -d "$D/maps"
 python3 - "$PACK/manifest.json" "$D/maps/manifest.json" "$D/maps/imported.json" <<'PY'
 import json, sys, os

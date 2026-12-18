@@ -88,7 +88,7 @@ function wireSkins() {
 }
 const onOff = (v) => v ? t('common.on') : t('common.off');
 function switches() {
-  for (const k of ['startOnMap', 'voice', 'nightAuto', 'syncHudiyColors', 'routeChoices', 'btSpeakerAuto', 'btCarToo', 'btLowDelay', 'traffic', 'gMeter', 'focusMode']) {
+  for (const k of ['startOnMap', 'voice', 'nightAuto', 'syncHudiyColors', 'routeChoices', 'btSpeakerAuto', 'btCarToo', 'btLowDelay', 'traffic', 'gMeter', 'focusMode', 'trackOffer', 'trackUpload']) {
     const b = $(k); b.textContent = onOff(S[k]); b.classList.toggle('on', !!S[k]);
     b.onclick = async () => {
       S = await saveSettings({ [k]: !S[k] }); logEvent('setting', { k, v: S[k] }); switches();
@@ -108,6 +108,32 @@ function switches() {
   voiceRow();
   choice('mapView', 'mapView', [{ value: 'bird', label: t('nav.view_bird') }, { value: 'chase', label: t('nav.view_chase') }], 'bird');
   choice('units', 'units', [{ value: 'imperial', label: t('set.miles') }, { value: 'metric', label: t('set.kilometers') }], 'imperial');
+  trackRow(choice);
+}
+
+// ---- Driving > Track mode (the Miata: TRACK_MODE=1; apps/nav/track.js)
+let trackInfo = null;
+async function trackRow(choice) {
+  trackInfo = trackInfo || await api('/api/track').catch(() => null);
+  $('trackSet').classList.toggle('hidden', !trackInfo?.available); if (!trackInfo?.available) return;
+  const apps = Object.entries(trackInfo.apps || {}).map(([value, a]) => ({ value, label: a.name, sub: `.${a.file}${a.confirmed ? '' : ' ' + t('set.track_unconfirmed')}` }));
+  choice('trackApp', 'trackApp', apps, 'other');
+  choice('trackCallouts', 'trackCallouts', [{ value: 'splits', label: t('set.track_say_splits') }, { value: 'lap', label: t('set.track_say_laps') },
+                                            { value: 'off', label: t('common.off') }], 'splits');
+  const em = S.trackEmergency || [], b = $('trackEmergency');
+  b.textContent = em.length ? (em.length === 1 ? em[0] : t('set.track_n_contacts', { n: em.length })) : t('set.track_none'); b.classList.add('on', 'dd');
+  b.onclick = async () => {
+    const r = await api('/api/contacts/names').catch(() => null), names = r?.names || [];
+    if (!names.length) { toast(t('set.track_no_contacts'), 4000); return; }
+    // one at a time: a picked name is added, a ticked one taken off (the menu shows who's ticked)
+    const items = [...em.map(n => ({ value: n, label: `✓ ${n}` })), ...names.filter(n => !em.includes(n)).map(n => ({ value: n, label: n }))];
+    dropdown(b, items, null, async (v) => {
+      const next = em.includes(v) ? em.filter(x => x !== v) : [...em, v].slice(0, 5);
+      S = await saveSettings({ trackEmergency: next }); logEvent('setting', { k: 'trackEmergency', v: next.length }); switches();
+    });
+  };
+  const go = (mode) => window.parent.postMessage({ type: 'hu-track-start', mode }, location.origin);
+  $('trackGo').onclick = () => go('circuit'); $('trackGoAx').onclick = () => go('autocross');
 }
 
 // ---- Sound: a Bluetooth speaker for everything the head unit plays (bin/hu_btspeaker.py)

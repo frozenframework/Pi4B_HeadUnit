@@ -288,7 +288,7 @@ done
 # settings without the car's last position; usage logs (last 7 days) with positions rounded away
 python3 - "$H/.config/headunit/settings.json" <<'PY' 2>/dev/null | redact > "$W/data/settings.json"
 import json, sys
-s = json.load(open(sys.argv[1])); s.pop("lastPos", None); print(json.dumps(s, indent=1))
+s = json.load(open(sys.argv[1])); s.pop("lastPos", None); s.pop("trackEmergency", None); print(json.dumps(s, indent=1))   # (no positions, no contacts)
 PY
 USAGE=$(grep -E '^USAGE_LOG_DIR=' /etc/headunit/headunit.conf | cut -d= -f2); USAGE=${USAGE:-$H/headunit-data/usage}
 find "$USAGE" -name '*.jsonl' -mtime -7 2>/dev/null | while read -r f; do redact < "$f" > "$W/data/usage-$(basename "$f")"; done

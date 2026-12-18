@@ -4,9 +4,11 @@ import * as maplibregl from '../lib/maplibre-gl.mjs';
 import { Protocol } from '../lib/pmtiles.mjs';
 import { api, getSettings, saveSettings, loadThemes, applyUiTheme, logEvent, fmtDist, fmtTime, toast, icons, onHudiy, contactsProgressText, hideToast } from '../common/hu.js';
 import { initI18n, t, has, langTag } from '../common/i18n.js';
+import { setupTrack } from './track.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
+let track = null;                         // track mode (track.js): set up in main()
 const SIM = params.has('sim');            // drive along the route by itself (bench testing)
 const PREVIEW = params.has('preview');    // static render for skin previews
 if (params.has('clean')) document.documentElement.classList.add('clean');
@@ -327,6 +329,11 @@ function startGps() {
     gpsChip(f);
     if (!(f.mode >= 2) || f.lat == null) { $('speed').textContent = '--'; gMeter(null); focusNoFix(); return; }
     gMeter(state.gpsSuspect ? null : f);
+    if (track?.on) {                        // track mode: every fix (ten a second) to the timing; the map once a second
+      track.fix(f);
+      if (performance.now() - (state.mapFixAt || 0) < 900) return;
+      state.mapFixAt = performance.now();
+    }
     if (!fixGood(f)) return;
     onFix([f.lon, f.lat], f.track, f.speed || 0);
     firstFixRoute([f.lon, f.lat]);
@@ -373,7 +380,7 @@ function firstFixRoute(p) {
 // and TRAFFIC_SHARE of the time left): switch to it and say so. The same way: only the arrival time is updated.
 const TRAFFIC_EVERY = 300000, TRAFFIC_SAVE = 120, TRAFFIC_SHARE = 0.08;
 async function trafficCheck(remaining) {
-  if (!state.route || state.rerouting || state.gpsSuspect || !state.settings?.traffic || SIM || PREVIEW || !state.pos || !state.dest) return;
+  if (!state.route || state.rerouting || state.gpsSuspect || !state.settings?.traffic || SIM || PREVIEW || !state.pos || !state.dest || track?.on) return;
   if (Date.now() - (state.trafficAt || 0) < TRAFFIC_EVERY || remaining < 3000 || state.speed < 2) return;
   state.trafficAt = Date.now(); state.rerouting = true;
   try {
@@ -553,6 +560,7 @@ function onFix(p, track, speed) {
   const mph = state.units === 'imperial' ? speed * 2.23694 : speed * 3.6;
   $('speed').textContent = Math.round(mph);
   focusTick(speed);
+  track?.offerCheck(p, speed);                          // (at a race track, slowly: track mode offered)
   if (state.route) guide();
 }
 
@@ -1160,7 +1168,7 @@ function prepareAhead(rt, idx) {
 }
 
 // key lets the chosen voice pack use its own line (Settings > Driving > Voice); text is the plain wording
-function say(text, key = '', vars = {}) { if (state.settings?.voice) api('/api/say', { json: { text, key, vars } }).catch(() => {}); }
+function say(text, key = '', vars = {}) { if (state.settings?.voice && !track?.on) api('/api/say', { json: { text, key, vars } }).catch(() => {}); }   // (track mode: quiet)
 
 // ------------------------------------------------------------------ voice commands (bin/hu_listen.py)
 // The mic button: tap, say it ("there's traffic ahead, avoid all major roads"), the map does it. The
@@ -1190,6 +1198,7 @@ async function voiceDo(cmd) {
   if (!cmd) { answer(t('nav.vc_sorry')); return; }
   logEvent('voice_do', { do: cmd.do, what: cmd.what || cmd.style || cmd.roads, ahead: cmd.ahead, navigating: !!state.route });
   if (cmd.do === 'none') return;
+  if (cmd.do === 'track') { if (!track?.voice(cmd)) answer(t(cmd.what === 'finish' ? 'trk.no_finish_now' : 'trk.unavailable')); return; }
   if (cmd.do === 'ask') { answer(await voiceAnswer(cmd.what)); return; }
   if (cmd.do === 'undo') return voiceUndo();
   if (cmd.do === 'cancel') { if (!state.route) { answer(t('nav.vc_no_route')); return; } endRoute(false); answer(t('nav.vc_ended')); return; }
@@ -1789,7 +1798,11 @@ async function btQuickPaint() {
   });
 }
 const PALETTE_ICON = '<svg class="icon" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-1.2-1-1.5-1-2.6 0-.9.7-1.5 1.7-1.5H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="14.5" cy="7" r="1.2"/></svg>';   // map skin (the gear is Settings)
-window.addEventListener('message', (e) => { if (e.origin === location.origin && e.data?.type === 'hu-close-settings') showMap(); });
+window.addEventListener('message', (e) => {
+  if (e.origin !== location.origin) return;
+  if (e.data?.type === 'hu-close-settings') showMap();
+  if (e.data?.type === 'hu-track-start') { showMap(); track?.start(e.data.mode === 'autocross' ? 'autocross' : 'circuit', null, 'settings'); }   // (Settings > Track mode)
+});
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && currentApp !== 'map') showMap(); });
 
 // ------------------------------------------------------------------ boot
@@ -1846,6 +1859,7 @@ const CALL_ICON = '<svg viewBox="0 0 24 24"><path d="M6.6 10.8a15.1 15.1 0 0 0 6
 const callSeen = { state: null, name: null, base: 0, at: 0 };
 function callBubble(c) {
   const box = $('callBubble'); box.classList.toggle('hidden', !c.state); document.body.classList.toggle('incall', !!c.state);
+  box.classList.toggle('emergency', !!c.emergency);     // (track mode shows only an emergency contact's call)
   if (!c.state) { if (callSeen.state) logEvent('call_bubble_end', {}); callSeen.state = null; return; }
   const who = c.name || phoneNumber(c.number);       // (bin/hu_contacts.py caller: the phone's own contacts, by exact number)
   if (who !== callSeen.name) {
@@ -1979,6 +1993,9 @@ async function main() {
   setupLongPress();
   setupRail();
   setupPhone();
+  if (!PREVIEW && !SIM) track = setupTrack({ $, api, t, toast, logEvent, state,
+    say: (text) => api('/api/say', { json: { text, key: 'answer', answer: true } }).catch(() => {}),   // (lap times: said with directions off too)
+    onStart: () => { if (state.route) endRoute(false); closeSheets(); } });
   gmShow();                                            // (the g-meter is on the map from the start, fix or not)
   startGps();
   onHudiy('onActivatedChanged', () => { if (window.hudiy?.activated) state.map?.resize(); });

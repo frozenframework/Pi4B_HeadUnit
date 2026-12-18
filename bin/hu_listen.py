@@ -5,6 +5,7 @@ Voice commands (the mic button on the map): tap, say what you want, the map does
   "Avoid tolls" / "avoid highways" / "stop avoiding highways" / "find another way"
   "Switch to scenic" / "less stops" / "fastest route" / "reroute" / "cancel the route" / "undo"
   "How long until I get there?" / "How far is it?" / "What's my next turn?" / "What road is this?"
+  "Track mode" / "Autocross" / "End track mode" / "Finish" (an autocross run's finish, while crossing it)
 
 Listening: only while the button is lit (no wake word, nothing in the background), from the microphone
 Settings > Sound picked (the same one CarPlay / Android Auto use), for at most LISTEN_MAX_S seconds; it
@@ -62,6 +63,12 @@ def parse(text):
     if not s: return None
     words = set(s.split())
     if _has(s, "never mind", "nevermind", "forget it", "cancel that", "nothing"): return {"do": "none"}
+    # track mode (apps/nav/track.js)
+    if _has(s, "(end|stop|exit|quit|leave|close) (the )?(track mode|track session|session|autocross|lap timer)"): return {"do": "track", "on": False}
+    if s in ("finish", "finished", "finish line", "finish here", "mark the finish", "mark finish", "that is the finish", "thats the finish"):
+        return {"do": "track", "what": "finish"}
+    if _has(s, "autocross", "auto cross"): return {"do": "track", "on": True, "what": "autocross"}
+    if _has(s, "track mode", "lap timer", "track day", "start (a |the )?session", "time my laps"): return {"do": "track", "on": True, "what": "circuit"}
     if _has(s, "undo", "put it back", "go back to the (old|last|previous|other) (route|way)", "(old|previous) route"): return {"do": "undo"}
     if _has(s, "(cancel|end|stop|quit) (the )?(route|navigation|directions|navigating)", "stop navigating", "end navigation"):
         return {"do": "cancel"}
@@ -103,6 +110,8 @@ PHRASES = [
     "fastest route", "take the fastest route", "switch to fastest", "switch to less stops",
     "reroute", "route again", "recalculate", "cancel the route", "end the route", "stop navigation", "undo", "go back to the old route",
     "never mind", "cancel that",
+    "track mode", "start track mode", "lap timer", "autocross", "start autocross", "end track mode", "end the session", "stop track mode",
+    "finish", "mark the finish",
     "how long until i get there", "how much longer", "how long is left", "what time will i get there", "when will i arrive",
     "what's my arrival time", "how far is it", "how far to go", "how many miles left", "what's my next turn", "where do i turn",
     "how far to the next turn", "what's next", "what road is this", "what street is this", "what road am i on", "where am i",

@@ -14,11 +14,13 @@ $U ALL=(root) NOPASSWD: /usr/bin/systemctl start --no-block headunit-update-maps
 $U ALL=(root) NOPASSWD: /opt/headunit/bin/hu-import-maps.sh *
 $U ALL=(root) NOPASSWD: /opt/headunit/bin/hu-system.sh *
 $U ALL=(root) NOPASSWD: /opt/headunit/bin/hu-diag.sh --bundle *
+$U ALL=(root) NOPASSWD: /opt/headunit/bin/hu-gps-setup.py --rate *
 S
 chmod 440 /etc/sudoers.d/headunit
 visudo -cf /etc/sudoers.d/headunit >/dev/null
 install -d -o "$U" -g "$U" /var/lib/headunit/diag              # diagnostics bundles (bin/hu-diag.sh --bundle)
 install -d -m 700 -o "$U" -g "$U" /var/lib/headunit/diag-upload   # their upload to the developer's repo (bin/hu_diag_upload.py)
+install -d -m 700 -o "$U" -g "$U" /var/lib/headunit/track         # track mode's places and sessions (bin/hu_track.py; positions)
 enable_user_unit /opt/headunit/systemd/headunit-bridge.service
 usermod -aG gpio,bluetooth "$U" 2>/dev/null || usermod -aG gpio "$U" 2>/dev/null || true   # bluetooth: phone contacts
 say "nav: bridge enabled for $U; data in /var/lib/headunit"

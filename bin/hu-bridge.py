@@ -93,7 +93,9 @@ DEFAULT_SETTINGS = {"theme": C("DEFAULT_THEME", "neon-overdrive"), "units": "imp
                     "presets": {"FM": [], "AM": []}},
                     "btSpeaker": None, "btSpeakers": [], "btSpeakerAuto": True, "btDriver": "car", "btCarToo": False,
                     "btLowDelay": True, "mic": "auto", "traffic": True, "gMeter": C("G_METER", "0") == "1",
-                    "focusMode": C("FOCUS_MODE", "1") == "1"}
+                    "focusMode": C("FOCUS_MODE", "1") == "1",
+                    "trackOffer": C("TRACK_MODE", "0") == "1", "trackApp": "other", "trackCallouts": "splits", "trackUpload": True,
+                    "trackEmergency": []}
 
 def read_json(p, default):
     try:
@@ -428,7 +430,11 @@ async def traffic_watch():
     """Every 30 s (after the map is up): bin/hu_traffic.py's cycle - learn, ask online, write traffic.tar."""
     await map_up(float(C("TRAFFIC_START_WAIT", "60")))
     loop = asyncio.get_running_loop()
-    gps.on_fix = lambda f: TRAFFIC.fix(f.get("lon"), f.get("lat"), f.get("speed"))
+    last = [0.0]
+    def to_traffic(f):                                  # (once a second: track mode's GPS gives ten)
+        if time.monotonic() - last[0] < 0.9: return
+        last[0] = time.monotonic(); TRAFFIC.fix(f.get("lon"), f.get("lat"), f.get("speed"))
+    gps.on_fix = to_traffic
     while True:
         try: await loop.run_in_executor(None, TRAFFIC.cycle)
         except Exception as e: log.warning("traffic: %s", e)
@@ -675,15 +681,112 @@ async def diag_upload_watch():
     loop = asyncio.get_running_loop()
     while True:
         try:
-            if UPLOADER.config() and UPLOADER.pending():
+            for up, what in ((UPLOADER, "diag"), (TRACK_UPLOADER, "track")):      # (track sessions: Settings > Track mode > Upload)
+                if what == "track" and settings().get("trackUpload") is False: continue
+                if not (up.config() and up.pending()): continue
                 m = await loop.run_in_executor(None, hu_diag_upload.metered)
-                r = await loop.run_in_executor(None, lambda: UPLOADER.upload(metered=bool(m), allow_metered=C("DIAG_UPLOAD_METERED", "1") == "1",
-                                                                             log=log.info))
+                r = await loop.run_in_executor(None, lambda: up.upload(metered=bool(m), allow_metered=C("DIAG_UPLOAD_METERED", "1") == "1",
+                                                                       log=log.info))
                 if r.get("uploaded") or r.get("error"):
-                    usage("diag_upload", n=r.get("uploaded"), pending=r.get("pending"), err=(r.get("error") or None) and r["error"][:80], metered=m)
+                    usage("diag_upload", what=what, n=r.get("uploaded"), pending=r.get("pending"), err=(r.get("error") or None) and r["error"][:80], metered=m)
         except Exception as e:
             log.warning("diagnostics upload: %s", e)
         await asyncio.sleep(float(C("DIAG_UPLOAD_EVERY", str(hu_diag_upload.UPLOAD_EVERY))))
+
+# ---------------------------------------------------------------- track mode (bin/hu_track.py, apps/nav/track.js)
+import hu_track
+TRACKS = hu_track.Tracks(MAPS_DIR, DATA_DIR, C("VEHICLE_ID", ""))
+TRACK_UPLOADER = hu_diag_upload.Uploader(Path(C("DIAG_UPLOAD_DIR", "/var/lib/headunit/diag-upload")), TRACKS.export_dir, C("VEHICLE_ID", ""),
+                                         allow_local=C("DIAG_UPLOAD_LOCAL", "0") == "1", kind="track")
+GPS_RATE_CMD = C("GPS_RATE_CMD", "sudo -n /opt/headunit/bin/hu-gps-setup.py --rate")
+TRACK = {"on": False, "session": None, "since": 0, "emergency": False}
+
+def track_emergency(call):
+    """Is this call from one of Settings > Driving > Track mode > Emergency contacts? (by the caller's name as the
+    phone's contacts give it - bin/hu_contacts.py caller; the numbers themselves are never saved)."""
+    names = {str(n).strip().lower() for n in (settings().get("trackEmergency") or []) if n}
+    who = {x.strip().lower() for x in str((call or {}).get("name") or "").split(" / ") if x.strip()}
+    return bool(names & who)
+
+def track_levels(levels):
+    """The mixer while track mode is on: calls (ringing and talking) silent, unless it's an emergency contact."""
+    return {**levels, "calls": 0} if TRACK["on"] and not TRACK["emergency"] else levels
+
+def gps_rate(hz):
+    try:
+        r = subprocess.run(GPS_RATE_CMD.split() + [str(hz)], capture_output=True, text=True, timeout=30)
+        log.info("gps rate %s: %s", hz, (r.stdout or r.stderr).strip()[-200:]); return r.returncode == 0
+    except Exception as e:
+        log.warning("gps rate: %s", e); return False
+
+async def track_set(on, why="button"):
+    """Track mode on / off: the GPS's fastest rate, calls and phone alerts quiet (emergency contacts excepted)."""
+    if bool(on) == TRACK["on"]: return
+    TRACK.update(on=bool(on), since=time.time(), emergency=False)
+    loop = asyncio.get_running_loop()
+    if AUDIO_ROUTE:
+        try: await loop.run_in_executor(None, router.volumes, track_levels(mixer_levels()))
+        except Exception as e: log.warning("track: calls level: %s", e)
+    ok = await loop.run_in_executor(None, gps_rate, 10 if on else 1)
+    usage("track_mode", on=bool(on), why=why, rate_ok=ok)
+
+async def track_watch():
+    """While track mode is on: a call from an emergency contact rings through (calls back up), then quiet again."""
+    while True:
+        await asyncio.sleep(1)
+        if not TRACK["on"] or phone is None: continue
+        try: call = phone.status().get("call") or {}
+        except Exception: continue
+        em = bool(call.get("state")) and track_emergency(call)
+        if em != TRACK["emergency"]:
+            TRACK["emergency"] = em
+            if AUDIO_ROUTE: await asyncio.get_running_loop().run_in_executor(None, router.volumes, track_levels(mixer_levels()))
+            if em: usage("track_emergency_call")
+
+async def track_api(request):
+    """GET /api/track: {on, session, near (with ?lon&lat), apps}. GET /api/track/place/<id>.
+    POST /api/track {op: mode (on), start (place, name, mode), samples (session, samples), end (session, summary),
+    place (id, ...: line, finish, splits, best, bestLap)}."""
+    loop = asyncio.get_running_loop(); what = request.match_info.get("what", "")
+    if request.method == "GET":
+        if what.startswith("place/"):
+            return web.json_response(await loop.run_in_executor(None, TRACKS.place, what[6:]))
+        out = {"available": C("TRACK_MODE", "0") == "1", "on": TRACK["on"], "session": TRACK["session"], "apps": {k: {"name": v[0], "file": v[1], "confirmed": v[2]} for k, v in hu_track.APPS.items()},
+               "tracks": len(await loop.run_in_executor(None, TRACKS.db))}
+        q = request.query
+        if q.get("lon") and q.get("lat"):
+            try: out["near"] = await loop.run_in_executor(None, TRACKS.near, float(q["lon"]), float(q["lat"]))
+            except ValueError: out["near"] = None
+        return web.json_response(out)
+    b = await request.json(); op = b.get("op")
+    try:
+        if op == "mode":
+            await track_set(bool(b.get("on")), b.get("why") or "button")
+            if not b.get("on") and TRACK["session"]: TRACK["session"] = None
+            return web.json_response({"ok": True, "on": TRACK["on"]})
+        if op == "start":
+            pid = str(b.get("place") or "")
+            if not hu_track.ID_RE.match(pid): return web.json_response({"ok": False, "error": "place"}, status=400)
+            sid = await loop.run_in_executor(None, TRACKS.new_session, pid, str(b.get("name") or "")[:80], "autocross" if b.get("mode") == "autocross" else "circuit")
+            TRACK["session"] = sid; usage("track_session", op="start", mode=b.get("mode"), kind=b.get("kind"))      # (no place or position)
+            return web.json_response({"ok": True, "session": sid})
+        if op == "samples":
+            n = await loop.run_in_executor(None, TRACKS.append, b.get("session"), b.get("samples"))
+            return web.json_response({"ok": True, "n": n})
+        if op == "end":
+            path = await loop.run_in_executor(None, TRACKS.finish, b.get("session"), b.get("summary") or {}, settings().get("trackApp") or "other")
+            if TRACK["session"] == b.get("session"): TRACK["session"] = None
+            laps = (b.get("summary") or {}).get("laps") or []
+            usage("track_session", op="end", laps=len(laps), best=min((l["time"] for l in laps if l.get("time")), default=None))
+            return web.json_response({"ok": True, "export": path.name})
+        if op == "place":
+            pid = str(b.get("id") or "")
+            data = {k: b[k] for k in ("name", "kind", "mode", "start", "finish", "splits", "user", "best", "bestLap", "clear_best") if k in b}
+            p = await loop.run_in_executor(None, TRACKS.save_place, pid, data)
+            return web.json_response({"ok": True, "place": {k: v for k, v in p.items() if k != "bestLap"}})
+    except (ValueError, OSError) as e:
+        return web.json_response({"ok": False, "error": str(e)[:160]}, status=400)
+    return web.json_response({"ok": False, "error": "op"}, status=400)
 
 async def diag_watch():
     """By itself, once per start: a bundle when the map wasn't on screen 3 minutes after the bridge
@@ -1621,7 +1724,7 @@ def audio_apply():
     if not AUDIO_ROUTE: voices.play_cmd = narrator_cmd(s); return {}
     r = router.apply(car_too=bool(s.get("btCarToo")), driver=s.get("btDriver") or "car", mic=s.get("mic") or "auto")
     voices.play_cmd = narrator_cmd(s)
-    try: r["streams"] = router.volumes(mixer_levels(s)); master_sync(r.get("car"))
+    try: r["streams"] = router.volumes(track_levels(mixer_levels(s))); master_sync(r.get("car"))
     except Exception as e: log.warning("audio: volumes: %s", e)
     _bt["route"] = r
     return r
@@ -1669,7 +1772,7 @@ async def mixer_api(request):
         s = settings(); s["mixer"] = {**mixer_levels(s), key: value}
         if final: write_json(USER_DIR / "settings.json", s)
         voices.play_cmd = narrator_cmd(s)
-        if AUDIO_ROUTE: await loop.run_in_executor(None, router.volumes, s["mixer"])
+        if AUDIO_ROUTE: await loop.run_in_executor(None, router.volumes, track_levels(s["mixer"]))
     else:
         return web.json_response({"ok": False, "error": "key"}, status=400)
     if body.get("final"): usage("mixer", k=key, v=value)
@@ -1867,6 +1970,11 @@ async def contacts_api(request):
         places.remove_contacts(body.get("address")); _contacts_in_places.clear()   # out of the address book too
         return web.json_response({"ok": True, "forgotten": n})
     raise web.HTTPBadRequest(text="unknown op")
+
+async def contact_names_api(request):
+    """Settings > Track mode > Emergency contacts: the names in the phone's contacts (from memory: numbers aren't kept)."""
+    names = sorted({n for _, idx in list(contacts.numbers.values()) for ns in idx.values() for n in ns}, key=str.lower)
+    return web.json_response({"names": names})
 
 async def places_api(request):
     if request.method == "GET":
@@ -2207,6 +2315,10 @@ async def export_watch(app):
                         if f.exists(): shutil.copy2(f, dest / f.name)
                     for b in diag_list()[:3]:                # the newest diagnostics bundles too
                         shutil.copy2(DIAG_DIR / b["name"], dest / b["name"])
+                    tdir = d / "headunit-track"                 # every track session (tools/get-track.sh --usb reads them)
+                    for f in sorted(TRACKS.export_dir.glob("track-*.tar.gz")) if TRACKS.export_dir.exists() else []:
+                        tdir.mkdir(parents=True, exist_ok=True)
+                        if not (tdir / f.name).exists(): shutil.copy2(f, tdir / f.name)
                     subprocess.run(["sync"]); usage("logs_exported", to=str(dest))
                 except Exception as e:
                     usage("logs_export_failed", err=str(e)[:200])
@@ -2295,6 +2407,9 @@ async def on_start(app):
     app["search_geo"] = asyncio.create_task(search_geo_watch())
     app["diag"] = asyncio.create_task(diag_watch())
     app["diag_upload"] = asyncio.create_task(diag_upload_watch())
+    app["track"] = asyncio.create_task(track_watch())
+    try: TRACKS.recover()                              # (a session a power cut left open: exported with what it has)
+    except Exception as e: log.warning("track sessions: %s", e)
     app["cameras"] = asyncio.create_task(cameras_watch())
     try: hu_boot.mark("bridge")                     # start-up timeline (Settings > Developer)
     except Exception: pass
@@ -2347,7 +2462,9 @@ async def phone_api(request):
             data, typ = phone.image(what)
             if not data: raise web.HTTPNotFound()
             return web.Response(body=data, content_type=typ, headers={"Cache-Control": "max-age=3600"})
-        return web.json_response(phone.status())
+        st = phone.status()
+        if TRACK["on"] and (st.get("call") or {}).get("state"): st["call"]["emergency"] = track_emergency(st["call"])
+        return web.json_response({**st, "track": TRACK["on"]})
     if what == "show":
         usage("phone_show", source=phone.show_phone()); return web.json_response({"ok": True})
     if what in ("toggle", "next", "previous"):
@@ -2404,6 +2521,9 @@ def make_app():
     app.router.add_post("/api/say", say)
     app.router.add_post("/api/say/prepare", say_prepare)
     app.router.add_route("*", "/api/listen", listen_api)
+    app.router.add_route("*", "/api/track", track_api)
+    app.router.add_get("/api/track/{what:place/[A-Za-z0-9._-]+}", track_api)
+    app.router.add_get("/api/contacts/names", contact_names_api)
     app.router.add_post("/api/listen/{what}", listen_api)
     app.router.add_route("*", "/api/settings", settings_api)
     app.router.add_route("*", "/api/favorites", favorites_api)

@@ -57,7 +57,7 @@ assert 'g = self.gforce.update(self.fix, now)' in br and 'if g: self.fix["g"] = 
 assert '"gMeter": C("G_METER", "0") == "1"' in br and "G_METER=1" in (ROOT / "config/miata.conf").read_text()
 th, thjs = (ROOT / "apps/theme/index.html").read_text(), (ROOT / "apps/theme/theme.js").read_text()
 drive = th.split('<section id="drive"')[1].split("</section>")[0]
-assert 'id="gMeter" class="sw"' in drive and "'traffic', 'gMeter', 'focusMode']" in thjs, "the switch is on the Driving page"
+assert 'id="gMeter" class="sw"' in drive and "'traffic', 'gMeter', 'focusMode'" in thjs, "the switch is on the Driving page"
 nav, html, css = (ROOT / "apps/nav/nav.js").read_text(), (ROOT / "apps/nav/index.html").read_text(), (ROOT / "apps/nav/nav.css").read_text()
 assert 'id="gMeter"' in html and 'id="gCanvas"' in html and "gMeter(state.gpsSuspect ? null : f);" in nav and "body.navigating #gMeter" in css
 assert "  gmShow();" in nav and "body.choosing #gMeter { left: 392px; }" in css and "body.choosing #gMeter, " not in css, "never hidden while switched on"

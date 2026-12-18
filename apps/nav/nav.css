@@ -288,3 +288,47 @@ body.choosing #speedo { left: 392px; }
 .btq button { min-width: 120px; height: 58px; font-size: 18px; }
 .btq button.dir.on { border-color: var(--accent); color: var(--accent); }
 #btRail.on { border-color: var(--accent); color: var(--accent); }
+
+/* ---- track mode (track.js) ---- */
+#trkOffer { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 22; width: min(620px, calc(100% - 220px)); padding: 18px 22px; }
+#trkOfferName { font-size: 40px; font-weight: 700; line-height: 1.05; margin: 2px 0; }
+#trkOfferSub { font-size: 20px; }
+#trkOfferText { font-size: 20px; margin: 10px 0 14px; }
+#trkOffer .row { gap: 10px; }
+#track { position: absolute; inset: 0; z-index: 25; background: var(--bg); display: grid; grid-template-columns: 430px 1fr 380px; gap: 10px; padding: 10px; box-sizing: border-box; }
+#track .panel { position: relative; padding: 12px 18px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+#track .lbl { font-size: 15px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+#track .chip { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 16px; font-weight: 700; background: color-mix(in srgb, var(--muted) 18%, transparent); color: var(--muted); white-space: nowrap; }
+#track .chip.warn { color: var(--warn); }
+#track .row { display: flex; align-items: center; gap: 10px; }
+.trkLeft .row:first-child .chip { margin-left: auto; max-width: 230px; overflow: hidden; text-overflow: ellipsis; }
+#trkTime { font-size: 92px; font-weight: 700; line-height: .95; font-variant-numeric: tabular-nums; }
+.trkRow { justify-content: space-between; }
+#trkDelta { font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#trkDv { font-size: 30px; font-weight: 700; }
+.trkRow.small { font-size: 20px; } .trkRow.small b { font-size: 28px; }
+.trkBar { position: relative; height: 28px; border-radius: 8px; background: color-mix(in srgb, var(--muted) 15%, transparent); overflow: hidden; }
+.trkBar .mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: var(--muted); }
+#trkBarFill { position: absolute; top: 4px; bottom: 4px; width: 0; border-radius: 6px; }
+.trkSplit { display: grid; grid-template-columns: 50px 1fr 84px 84px; font-size: 24px; padding: 3px 0; font-variant-numeric: tabular-nums;
+  border-bottom: 1px solid color-mix(in srgb, var(--muted) 20%, transparent); }
+.trkSplit.lbl { font-size: 14px; }
+.trkSplit b { font-weight: 700; }
+.trkLaps { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; margin-top: auto; }
+.trkLaps b { font-size: 28px; font-variant-numeric: tabular-nums; }
+.trkChips { justify-content: center; }
+#trkMap { width: 230px; height: 200px; }
+.trkBtns { flex-wrap: wrap; margin-top: auto; } .trkBtns button { flex: 1 1 45%; min-height: 52px; font-size: 18px; padding: 4px 6px; }
+.trkBtns button.warn { border-color: var(--warn); color: var(--warn); }
+#trkFinishNow { display: none; } body.trk-ax #trkFinishNow { display: block; }
+#trkFlash { position: absolute !important; inset: 10px; z-index: 3; background: var(--panel) !important; backdrop-filter: none !important; align-items: center; justify-content: center; border: 4px solid; }
+#trkFlashLbl { font-size: 22px !important; }
+#trkFlashTime { font-size: 150px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+#trkFlashVs { display: flex; gap: 40px; font-size: 32px; font-weight: 700; }
+#trkSheet { position: absolute !important; inset: 10px; z-index: 4; background: var(--panel) !important; backdrop-filter: none !important; flex-direction: row !important; gap: 14px !important; }
+.trkSheetText { width: 400px; display: flex; flex-direction: column; gap: 10px; }
+.trkSheetText h2 { margin: 0; font-size: 34px; line-height: 1.05; } .trkSheetText p { font-size: 21px; margin: 0; }
+#trkSheetBtns { margin-top: auto; flex-wrap: wrap; } #trkSheetBtns button { min-height: 56px; font-size: 20px; padding: 6px 18px; }
+#trkPick { flex: 1; height: 100%; min-width: 0; }
+body.track #gMeter { z-index: 26; left: auto !important; right: 22px; bottom: auto; top: 22px; transform: scale(.85); transform-origin: top right; box-shadow: none; }
+body.track #callBubble:not(.emergency), body.track #phoneTurn, body.track #nowPlaying, body.track #contactsChip, body.track #undoBar { display: none !important; }

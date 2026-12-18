@@ -372,6 +372,21 @@ def landcover_step(a, reg, work, out):
     bl.build(src, dest, reg["bbox"], 60, work)
     return "landcover.bin"
 
+def tracks_step(a, pbfs, work, out):
+    """tracks.json.gz: every road course and kart track in the map data, for track mode (maps/build-tracks.py).
+    Made again when the map data is newer; several extracts: the first (the region's)."""
+    if a.no_tracks: return "tracks.json.gz" if (out / "tracks.json.gz").exists() else None
+    dest = out / "tracks.json.gz"
+    if dest.exists() and dest.stat().st_mtime >= max(Path(p).stat().st_mtime for p in pbfs):
+        log("race tracks already made from this map data"); return "tracks.json.gz"
+    spec = importlib.util.spec_from_file_location("build_tracks", HERE / "build-tracks.py")
+    bt = importlib.util.module_from_spec(spec); spec.loader.exec_module(bt); bt.log = log
+    try:
+        bt.build(pbfs[0], dest, work / "tracks-work")
+    except Exception as e:                                # (track mode works without it: no offer on arrival)
+        log("race tracks: couldn't make them:", e); return "tracks.json.gz" if dest.exists() else None
+    return "tracks.json.gz"
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--region", default="texas-plus", choices=sorted(k for k in REGIONS if not k.startswith("_")))
@@ -387,6 +402,7 @@ def main():
     ap.add_argument("--landcover", metavar="PATH", help="the USGS land-cover GeoTIFF (or .zip / folder) for scenic routes "
                     "(default: whatever is in hu-maps-work/landcover/)")
     ap.add_argument("--no-landcover", action="store_true", help="don't make landcover.bin")
+    ap.add_argument("--no-tracks", action="store_true", help="don't make tracks.json.gz (race tracks for track mode)")
     ap.add_argument("--skip-routing", action="store_true"); ap.add_argument("--skip-search", action="store_true")
     a = ap.parse_args()
     check_packages(routing=not a.skip_routing, search=not a.skip_search)
@@ -407,6 +423,8 @@ def main():
         files["routing"] = "valhalla_tiles.tar"
     lc = landcover_step(a, reg, work, out)                # land cover for scenic routes (maps/build-landcover.py)
     if lc: files["landcover"] = lc
+    tr = tracks_step(a, pbfs, work, out)                  # race tracks for track mode (maps/build-tracks.py)
+    if tr: files["tracks"] = tr
     if a.skip_search and (out / "search.sqlite").exists():
         files["search"] = "search.sqlite"
     if not a.skip_search:

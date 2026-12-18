@@ -172,6 +172,44 @@
 
 <!-- iPod & USB, AM/FM Radio and Head Unit Settings open on top of the map (the map and any route keep
      running underneath; music and radio keep playing when you go back to the map) -->
+<!-- track mode (track.js): the offer at a track, and the timing screen -->
+<section id="trkOffer" class="panel hidden">
+  <div class="lbl" data-i18n="trk.nearby">Track nearby</div>
+  <div id="trkOfferName"></div><div id="trkOfferSub" class="muted"></div>
+  <div id="trkOfferText" data-i18n="trk.offer_text">Start track mode? Directions, traffic and phone alerts pause until you end it.</div>
+  <div class="row"><button id="trkOfferGo" class="primary" data-log="track_offer_go" data-i18n="trk.start">Start track mode</button>
+    <button id="trkOfferAx" class="ghost" data-log="track_offer_ax" data-i18n="trk.autocross">Autocross</button>
+    <button id="trkOfferNo" class="ghost" data-log="track_offer_no" data-i18n="trk.not_now">Not now</button></div>
+</section>
+<section id="track" class="hidden">
+  <div class="panel trkLeft">
+    <div class="row"><span id="trkLabel" class="lbl"></span><span id="trkChip" class="chip"></span></div>
+    <div id="trkTime">0.0</div>
+    <div class="row trkRow"><span class="lbl" data-i18n="trk.live_delta">Live delta vs best</span><span id="trkDelta">–</span></div>
+    <div class="trkBar"><div class="mid"></div><div id="trkBarFill"></div></div>
+    <div class="row trkRow"><span class="lbl" data-i18n="trk.speed_here">Speed here vs best</span><span id="trkDv">–</span></div>
+    <div class="row trkRow small"><span><span class="lbl" data-i18n="trk.now">Now</span> <b id="trkNow">–</b></span><span><span class="lbl" data-i18n="trk.best_here">Best lap here</span> <b id="trkRefV">–</b></span></div>
+  </div>
+  <div class="panel trkMid">
+    <div id="trkSplits"></div>
+    <div class="trkLaps"><div><div class="lbl" data-i18n="trk.last">Last</div><b id="trkLast">–</b></div>
+      <div><div id="trkBestLbl" class="lbl" data-i18n="trk.best">Best</div><b id="trkBest" class="accent">–</b></div>
+      <div id="trkAllCell"><div class="lbl" data-i18n="trk.alltime">All-time</div><b id="trkAll">–</b></div></div>
+    <div class="row trkChips"><span id="trkGps" class="chip"></span><span id="trkMile" class="chip hidden"></span></div>
+  </div>
+  <div class="panel trkRight">
+    <svg id="trkMap" viewBox="0 0 240 200"></svg>
+    <div class="row trkBtns"><button id="trkSplitsBtn" class="ghost" data-log="track_splits" data-i18n="trk.splits">Splits</button>
+      <button id="trkFinishNow" class="ghost" data-log="track_finish_now" data-i18n="trk.finish">Finish</button>
+      <button id="trkPit" class="ghost" data-log="track_pit" data-i18n="trk.pit">Pit / pause</button>
+      <button id="trkEnd" class="ghost warn" data-log="track_end" data-i18n="trk.end">End session</button></div>
+  </div>
+  <div id="trkFlash" class="panel hidden"><div id="trkFlashLbl" class="lbl"></div><div id="trkFlashTime"></div><div id="trkFlashVs"></div></div>
+  <div id="trkSheet" class="panel hidden">
+    <div class="trkSheetText"><h2 id="trkSheetTitle"></h2><p id="trkSheetText"></p><div id="trkSheetBtns" class="row"></div></div>
+    <svg id="trkPick" viewBox="0 0 760 340"></svg>
+  </div>
+</section>
 <section id="appLayer" class="hidden"></section>
 
 <div id="nomaps" class="panel hidden">

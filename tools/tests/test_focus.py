@@ -15,7 +15,7 @@ for what in ("pin", "settings", "call_screen", "search", "skins", "place_edit", 
     assert f"focusBlocked('{what}')" in nav, what
 assert 'id="speedLimit"' in html and "#speedo.over #speed" in css and "body.focus #contactsChip" in css
 drive = th.split('<section id="drive"')[1].split("</section>")[0]
-assert 'id="focusMode" class="sw"' in drive and "'focusMode']) {" in thjs and '"focusMode": C("FOCUS_MODE", "1") == "1"' in br
+assert 'id="focusMode" class="sw"' in drive and "'focusMode', " in thjs and '"focusMode": C("FOCUS_MODE", "1") == "1"' in br
 assert 'if body.get("for") != "limit":' in br, "the speed-limit look isn't logged every 5 s"
 print("1) every fix decides focus; 8 controls wait while moving; the speed limit sign; Settings > Driving > Focus mode (on by default)")
 

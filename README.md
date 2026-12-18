@@ -370,6 +370,33 @@ direction, made sparse beside the routing data in `/var/lib/headunit/traffic`), 
   `python3 tools/push-traffic.py traffic-seed.json --host miata-headunit.local` (or copy traffic-seed.json to
   the top of a USB stick and plug it in). Only per-road, per-hour speeds leave your computer.
 
+### Track mode (Miata: `TRACK_MODE=1`)
+Lap timing on a circuit and run timing at an autocross, with the GPS at its fastest (the Adafruit at 10 fixes a
+second while track mode is on). Start it from the card that comes up when you drive slowly into a road course or
+kart track on the map, by saying "track mode" / "autocross", or from Settings → Driving → Track mode.
+
+- **Circuit**: the start/finish line is set once per track and kept - parked on it, *Set it here*; or tap where
+  it crosses the track's outline. Then: the lap clock, the **live delta** against your best lap at the same spot
+  on the track (a green / red bar) and your **speed there against the best lap's**, split times against the last
+  and the best lap, **mile splits** (each mile against the same mile last lap), last / best / all-time laps, the
+  lap time big for 4 s at the line, and lap and split times said out loud. Split points are put at the end of the
+  big straights after the first lap (*Splits* moves them). *Pit / pause* skips timing until the next time over the line.
+- **Autocross**: stop at the start lights, *Set start*; the timer starts when you go. The first run is kept when
+  you stop: tap where the finish lights were on your own line (or tap *Finish* / say "finish" as you cross them)
+  and its time is worked out from the recording. Runs after that are timed start to finish.
+- **While it's on**: no spoken directions, rerouting or traffic checks; calls and phone alerts are hidden and
+  silent except from your **emergency contacts** (Settings → Driving → Track mode).
+- **The tracks**: every road course and kart track in OpenStreetMap (`maps/build-tracks.py`, made with the maps;
+  `tools/push-maps.py HEADUNIT_MAPS --only tracks` sends just them). Many have no name in the map: they show as
+  "Race track". Your lines, split points and best laps are kept on the head unit.
+- **Sessions**: every fix is saved as it comes; at the end, files for your analysis app - `.vbo` (RaceChrono, VBOX
+  Circuit Tools), `.csv` (RaceRender, spreadsheets), `.gpx`, `.nmea` and the laps (`.json`); pick your app in
+  Settings and the README in each session says which file to open. Uploaded to your private repo, encrypted for
+  your Mac (the diagnostics' set-up), and copied to a HUEXPORT stick. On the Mac: `tools/get-track.sh --github`,
+  `tools/get-track.sh --usb /Volumes/HUEXPORT` or `tools/get-track.sh miata-headunit.local` → `track-sessions/`.
+- **How exact**: the moment the line is crossed is worked out between fixes, so laps are good to a few hundredths
+  of a second with 10 fixes a second and a clear sky. It's informal timing - an autocross's own lights decide.
+
 ### Voice commands (all vehicles)
 The **mic button** at the top of the map's right-hand buttons: tap it, wait for the beep, say it. It stops by
 itself when you stop talking (tap again to stop sooner). Music and CarPlay audio dip while it listens.
