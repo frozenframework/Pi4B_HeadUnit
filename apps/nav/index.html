@@ -55,11 +55,14 @@
 <div id="contactsChip" class="panel hidden"><div class="ctext"></div><div class="cbarw"><div class="cbar"></div></div></div>
 <button id="viewBtn" data-log="map_view" aria-label="Change view" data-i18n-aria="nav.view"></button>
 <nav id="fabs">
-  <button id="micBtn" class="hidden" data-log="voice_btn" aria-label="Voice command" data-i18n-aria="nav.vc_btn"></button>
   <button id="searchBtn" data-log="open_search" aria-label="Search" data-i18n-aria="nav.search"></button>
   <button id="favBtn" data-log="open_favorites" aria-label="Places" data-i18n-aria="nav.places"></button>
   <button id="centerBtn" data-log="recenter" aria-label="Recenter" data-i18n-aria="nav.recenter"></button>
   <button id="themeBtn" data-log="open_theme" aria-label="Map skin" data-i18n-aria="nav.skin"></button>
+</nav>
+<!-- bottom right: the mic, then the phone screen (the column above has no room for them on the 400 px Miata screen) -->
+<nav id="fabRow">
+  <button id="micBtn" class="hidden" data-log="voice_btn" aria-label="Voice command" data-i18n-aria="nav.vc_btn"></button>
   <button id="phoneBtn" class="hidden" data-log="phone_show" aria-label="CarPlay" data-i18n-aria="nav.phone_screen"></button>
 </nav>
 

@@ -42,7 +42,17 @@ body.gm #gpsChip { bottom: 250px; }                 /* (the "no GPS" note above 
 #street { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 4; padding: 8px 22px; font-size: 24px; max-width: 520px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-#fabs { position: absolute; right: 12px; top: 12px; bottom: 12px; z-index: 5; display: flex; flex-direction: column; gap: 10px; justify-content: center; }
+/* the round buttons: a column on the right, and a row at the bottom right (the mic, then the phone screen) under it.
+   Short screens (the Miata's 400 px): a little smaller, so the column fits (5 at 74 px didn't: the top and bottom were cut off) */
+:root { --fab: 74px; --fabgap: 10px; }
+@media (max-height: 480px) { :root { --fab: 66px; --fabgap: 8px; } }
+#fabs { position: absolute; right: 12px; top: 12px; bottom: calc(12px + var(--fab) + var(--fabgap)); z-index: 5; display: flex; flex-direction: column; gap: var(--fabgap); justify-content: center; }
+#fabRow { position: absolute; right: 12px; bottom: 12px; z-index: 5; display: flex; gap: var(--fabgap); }
+#fabRow button { width: var(--fab); height: var(--fab); padding: 0; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--panel) 88%, transparent); }
+/* with the phone button showing the row is two wide: what sits at the bottom right moves over */
+body.phonebtn #nowPlaying, body.phonebtn #destSheet, body.phonebtn #callBubble { right: calc(24px + 2 * var(--fab) + var(--fabgap)); }
+body.phonebtn.incall #nowPlaying, body.phonebtn.incall #destSheet { right: calc(314px + var(--fab) + var(--fabgap)); }
 #micBtn.on { background: var(--accent); animation: micPulse 1.2s ease-in-out infinite; }
 #micBtn.on .icon { stroke: var(--bg); }
 @keyframes micPulse { 50% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent) 30%, transparent); } }
@@ -51,7 +61,7 @@ body.gm #gpsChip { bottom: 250px; }                 /* (the "no GPS" note above 
 body.navigating #undoBar { left: calc(342px + (100% - 342px - 96px) / 2); max-width: calc(100% - 460px); }
 #undoText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #undoBtn { flex: none; min-width: 110px; }
-#fabs button { width: 74px; height: 74px; padding: 0; display: grid; place-items: center;
+#fabs button { width: var(--fab); height: var(--fab); padding: 0; display: grid; place-items: center;
   background: color-mix(in srgb, var(--panel) 88%, transparent); }
 
 #destSheet { position: absolute; right: 100px; bottom: 12px; z-index: 6; padding: 12px 16px; display: flex; gap: 18px; align-items: center; min-width: 520px; justify-content: space-between; }
@@ -98,7 +108,7 @@ body.navigating #viewBtn { left: 352px; }
 .hu-vehicle svg { width: 100%; height: 100%; }
 .hu-dest { width: 34px; height: 34px; }
 
-.clean #speedo, .clean #fabs, .clean #viewBtn, .clean .maplibregl-ctrl-attrib, .clean #guide { display: none !important; }
+.clean #speedo, .clean #fabs, .clean #fabRow, .clean #viewBtn, .clean .maplibregl-ctrl-attrib, .clean #guide { display: none !important; }
 
 /* from the phone: next turn (top), now playing (bottom right), call chip, phone button */
 #phoneTurn { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 6; width: min(560px, calc(100% - 220px));

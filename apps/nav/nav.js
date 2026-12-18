@@ -1824,7 +1824,7 @@ async function phoneTick() {
   if (!p || p.error) return;
   const srcName = p.source === 'android_auto' ? 'Android Auto' : 'CarPlay';
   // phone button
-  const btn = $('phoneBtn'); btn.classList.toggle('hidden', !p.connected);
+  const btn = $('phoneBtn'); btn.classList.toggle('hidden', !p.connected); document.body.classList.toggle('phonebtn', !!p.connected);
   if (phoneSeen.src !== srcName) { btn.setAttribute('aria-label', srcName); phoneSeen.src = srcName; }
   // next turn
   const n = p.nav || {}, showTurn = n.active && (n.text || n.distance);
