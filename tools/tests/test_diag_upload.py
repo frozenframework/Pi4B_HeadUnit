@@ -105,6 +105,32 @@ nope = subprocess.run(["bash", str(mac / "tools/get-diag.sh"), "--github", "fron
 assert nope.returncode == 1 and "No uploaded bundles for frontier" in nope.stdout
 print("5) the Mac: --github pulls the repo, decrypts with its key, unpacks into diag/ (one vehicle, or all)")
 
+# 5b) age 1.4 on the Mac makes post-quantum keys by default (age1pq1..., ~2000 characters), which the head
+# units' Debian age can't encrypt to. A stand-in age-keygen behaves like 1.4: post-quantum unless -pq=false.
+fake = T / "age14"; fake.mkdir(); real = shutil.which("age-keygen")
+PQ_REC = "age1pq1" + "q" * 1950
+(fake / "age-keygen").write_text(f"""#!/usr/bin/env bash
+if [ "$1" = -y ]; then grep -q PQ-FAKE "$2" && {{ echo {PQ_REC}; exit 0; }}; exec {real} "$@"; fi
+if [ "$1" = -pq=false ]; then shift; exec {real} "$@"; fi
+[ "$1" = -o ] && {{ [ -e "$2" ] && exit 1; printf '# public key: {PQ_REC}\nAGE-SECRET-KEY-PQ-FAKE\n' > "$2"; }}
+""")
+(fake / "age-keygen").chmod(0o755)
+e14 = {**e, "PATH": f"{fake}:{os.environ['PATH']}", "HU_DIAG_AGE_KEY": str(T / "k14" / "key.txt")}
+gd = lambda *a: subprocess.run(["bash", str(mac / "tools/get-diag.sh"), *a], cwd=mac, env=e14, capture_output=True, text=True)
+r = gd("--github", "nobody"); assert "Made this Mac's diagnostics key" in r.stdout, r.stdout + r.stderr
+rec = subprocess.run(["age-keygen", "-y", e14["HU_DIAG_AGE_KEY"]], capture_output=True, text=True, check=True).stdout.strip()
+assert D.RECIPIENT_RE.match(rec), "a new key is classic even with age 1.4"
+# a post-quantum key left by an earlier run: kept (renamed, never deleted) and replaced by a classic one
+(T / "k14" / "key.txt").rename(T / "k14" / "classic-keep.txt")
+(T / "k14" / "key.txt").write_text(f"# public key: {PQ_REC}\nAGE-SECRET-KEY-PQ-FAKE\n")
+r = gd("--github", "nobody"); assert "earlier one was a post-quantum key" in r.stdout, r.stdout + r.stderr
+assert "PQ-FAKE" in (T / "k14" / "key.pq-unused.txt").read_text()
+assert D.RECIPIENT_RE.match(subprocess.run(["age-keygen", "-y", str(T / "k14" / "key.txt")], capture_output=True, text=True, check=True).stdout.strip())
+# the head unit says plainly why a post-quantum key is refused
+try: D.Uploader(T / "up14", T / "diag").configure("git@github.com:a/b.git", PQ_REC, ["ssh-ed25519 AAAA"]); raise AssertionError("pq accepted")
+except ValueError as x: assert "post-quantum" in str(x)
+print("5b) age 1.4 on the Mac: keys are made classic (-pq=false); a post-quantum one from an earlier run is kept aside and replaced")
+
 # 6) wiring: the bridge's watch, set-up dirs, packages, the diagnostics line (never the key)
 br = (ROOT / "bin/hu-bridge.py").read_text(); diagsh = (ROOT / "bin/hu-diag.sh").read_text()
 assert 'app["diag_upload"] = asyncio.create_task(diag_upload_watch())' in br and 'C("DIAG_UPLOAD_METERED", "1") == "1"' in br

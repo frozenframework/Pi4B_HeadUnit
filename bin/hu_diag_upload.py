@@ -66,7 +66,8 @@ class Uploader:
     def configure(self, repo, recipient, host_keys, vehicle=None):
         """Save where to upload, who can read it, and GitHub's host keys (["ssh-ed25519 AAAA...", ...])."""
         if not (REPO_RE.match(repo) or (self.allow_local and repo.startswith("/"))): raise ValueError("repo must be git@github.com:<owner>/<repo>.git")
-        if not RECIPIENT_RE.match(recipient): raise ValueError("recipient must be an age public key (age1...)")
+        if recipient.startswith("age1pq1"): raise ValueError("post-quantum age keys (age1pq1...) can't be used yet: this head unit's age is too old. Rerun tools/get-diag.sh --setup-upload from the latest project, which makes a classic key")
+        if not RECIPIENT_RE.match(recipient): raise ValueError("recipient must be a classic age public key (age1 + 58 characters)")
         keys = [k.strip() for k in host_keys if re.match(r"^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) [A-Za-z0-9+/=]+$", k.strip())]
         if not keys and not self.allow_local: raise ValueError("no GitHub host keys")
         self.public_key()
