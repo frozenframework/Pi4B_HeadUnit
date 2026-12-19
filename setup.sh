@@ -73,6 +73,10 @@ if [ -n "$VEHICLE" ]; then
       END { for (i = 1; i <= NR; i++) if (key[i] == "" || last[key[i]] == i) print line[i] }' > "$HU_CONF"
 elif [ ! -f "$HU_CONF" ]; then
   die "first run needs --vehicle f250, miata or frontier"
+else
+  # an update (the conf that's there): keys new in the vehicle profile are added; existing ones never change
+  added=$(python3 "$SRC_REAL/bin/hu-conf-merge.py" "$HU_CONF" "$SRC_REAL/config" 2>&1) || { warn "couldn't add new profile settings: $added"; added=""; }
+  if [ -n "$added" ]; then say "new settings from the vehicle profile: $added"; fi
 fi
 for kv in "${SETS[@]}"; do      # --set KEY=VALUE: replace the key or add it
   k=${kv%%=*}; sed -i "/^$k=/d" "$HU_CONF"; echo "$kv" >> "$HU_CONF"
