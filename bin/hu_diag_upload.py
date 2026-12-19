@@ -14,21 +14,28 @@ tools/get-diag.sh) is uploaded the next time there's internet, and read on the M
   added to   <vehicle>/<bundle>.tar.gz.age, one commit each, on the repo's main branch - only adding:
              nothing here ever rewrites or deletes. No copy of the repo is kept on the Pi: each upload
              fetches just the newest commit's folder list (no files), adds the one file and pushes.
-  when       every UPLOAD_EVERY s while there's internet; on a metered connection (a phone hotspot, as
-             NetworkManager tells) only with DIAG_UPLOAD_METERED=1 (the default). Bundles over MAX_MB
-             are left on the Pi.
+  when       a queue: whatever is in the folder and not sent yet waits, through key-offs, until the head
+             unit is on Wi-Fi (the bridge checks every CHECK_EVERY s and right after a new bundle or track
+             session). A phone's hotspot (link(): NetworkManager's metered flag, an iPhone's 172.20.10.x,
+             Bluetooth / USB tethering) only with Settings > Developer > Upload on the phone's hotspot,
+             or Upload now. Bundles over MAX_MB are left on the Pi. Nothing waiting is ever pruned away:
+             prune() drops the oldest uploaded ones first.
 
 Set up from the Mac (tools/get-diag.sh --setup-upload <head unit>): /var/lib/headunit/diag-upload/
   config.json   {"repo": "git@github.com:<owner>/<repo>.git", "recipient": "age1...", "vehicle": "miata"}
   id_ed25519    the deploy key (+ .pub)            known_hosts   GitHub's host keys
-  status.json   {"uploaded": {bundle: unix time}, "last": ..., "error": ...}
+  status.json   {"uploaded": {bundle: unix time, or SKIPPED / TOO_BIG}, "last": ..., "error": ...}
 """
 import json, os, re, shutil, subprocess, tempfile, time
 from pathlib import Path
 
 MAX_MB = 50
-UPLOAD_EVERY = 300
-PER_RUN = 5
+CHECK_EVERY = 60          # s between looks at the queue and the connection
+RETRY_AFTER = 300         # s to wait after a failed upload (Upload now doesn't wait)
+UPLOAD_EVERY = RETRY_AFTER
+PER_RUN = 5               # bundles per upload() call (the bridge calls again until the queue is empty)
+KEEP, KEEP_WAITING = 10, 30   # prune(): newest kept; still-waiting ones kept up to this many in all
+TOO_BIG, SKIPPED = -1, -2     # in status "uploaded": over MAX_MB / the user took it off the queue
 BUNDLE_RE = re.compile(r"^headunit-diag-[A-Za-z0-9._-]+\.tar\.gz$")
 TRACK_RE = re.compile(r"^track-[A-Za-z0-9._-]+\.tar\.gz$")
 RECIPIENT_RE = re.compile(r"^age1[0-9a-z]{58}$")
@@ -41,6 +48,7 @@ class Uploader:
         - the same repo, key and Mac; their own list of what's been sent."""
         self.dir, self.diag = Path(folder), Path(diag_dir)
         self.vehicle, self.run, self.allow_local = vehicle, run, allow_local
+        self.kind = "track" if kind == "track" else "diag"
         self.glob, self.pat, self.sub, self.status_name = (("track-*.tar.gz", TRACK_RE, "track/", "status-track.json") if kind == "track"
                                                            else ("headunit-diag-*.tar.gz", BUNDLE_RE, "", "status.json"))
         self.key, self.kh = self.dir / "id_ed25519", self.dir / "known_hosts"
@@ -86,10 +94,50 @@ class Uploader:
         self.dir.mkdir(parents=True, exist_ok=True)
         tmp = self.dir / (self.status_name + ".tmp"); tmp.write_text(json.dumps(s)); os.replace(tmp, self.dir / self.status_name)
 
+    def files(self):
+        out = []
+        for p in self.diag.glob(self.glob) if self.diag.exists() else []:
+            if not self.pat.match(p.name): continue
+            try: out.append((p.stat().st_mtime, p))
+            except OSError: pass                        # (pruned meanwhile)
+        return [p for _, p in sorted(out, key=lambda x: x[0])]
+
     def pending(self):
         done = self.status().get("uploaded") or {}
-        fs = [p for p in self.diag.glob(self.glob) if self.pat.match(p.name) and p.name not in done]
-        return sorted(fs, key=lambda p: p.stat().st_mtime)
+        return [p for p in self.files() if p.name not in done]
+
+    def items(self, limit=20):
+        """The queue for Settings > Developer, newest first: [{name, kind, size, at, state, sent}] -
+        state waiting / uploaded / skipped / too_big."""
+        done, out = self.status().get("uploaded") or {}, []
+        for p in reversed(self.files()):
+            try: st = p.stat()
+            except OSError: continue
+            v = done.get(p.name)
+            state = "waiting" if v is None else "skipped" if v == SKIPPED else "too_big" if v == TOO_BIG else "uploaded"
+            out.append({"name": p.name, "kind": self.kind, "size": st.st_size, "at": int(st.st_mtime), "state": state,
+                        "sent": v if isinstance(v, int) and v > 0 else None})
+            if len(out) >= limit: break
+        return out
+
+    def skip(self, name, on=True):
+        """Take a waiting file off the queue (it stays on the head unit), or put a skipped one back."""
+        if not self.pat.match(str(name)) or not (self.diag / name).is_file(): raise ValueError("no such file")
+        s = self.status(); done = s.setdefault("uploaded", {})
+        if on and name not in done: done[name] = SKIPPED
+        elif not on and done.get(name) == SKIPPED: done.pop(name)
+        self._save(s)
+
+    def prune(self, keep=KEEP, keep_waiting=KEEP_WAITING):
+        """Keep the newest `keep`; older ones go - uploaded / skipped first, still-waiting ones only past
+        `keep_waiting` in all. (Not set up: just the newest `keep`.) -> the names removed."""
+        fs = list(reversed(self.files())); done = self.status().get("uploaded") or {} if self.config() else None
+        gone, kept = [], 0
+        for i, p in enumerate(fs):
+            waiting = done is not None and p.name not in done
+            if i < keep or (waiting and kept < keep_waiting): kept += 1; continue
+            p.unlink(missing_ok=True); gone.append(p.name)
+        return gone
 
     def summary(self):
         c, s = self.config(), self.status()
@@ -141,16 +189,20 @@ class Uploader:
                 self._git(g, "read-tree", "--empty")
             raise RuntimeError("the repo kept changing; trying again later")
 
-    def upload(self, metered=False, allow_metered=True, log=None):
-        """Upload what's waiting (at most PER_RUN). -> {"uploaded": n, "pending": n, "error": ""}"""
+    def upload(self, metered=False, allow_metered=True, log=None, limit=PER_RUN, on_item=None):
+        """Upload what's waiting, oldest first (at most `limit`). -> {"uploaded": n, "pending": n, "error": ""}"""
         c = self.config()
         if not c: return {"uploaded": 0, "pending": 0, "error": "not set up"}
         if metered and not allow_metered: return {"uploaded": 0, "pending": len(self.pending()), "error": "", "skipped": "metered"}
         n, err = 0, ""
-        for b in self.pending()[:PER_RUN]:
+        for b in self.pending()[:limit]:
             s = self.status(); done = s.setdefault("uploaded", {})
-            if b.stat().st_size > MAX_MB * 1024 * 1024:
-                done[b.name] = -1; s["error"] = f"{b.name}: over {MAX_MB} MB, left on the head unit"; self._save(s); continue
+            if b.name in done: continue                    # (skipped meanwhile from Settings)
+            try: size = b.stat().st_size
+            except OSError: continue                       # (pruned meanwhile)
+            if size > MAX_MB * 1024 * 1024:
+                done[b.name] = TOO_BIG; s["error"] = f"{b.name}: over {MAX_MB} MB, left on the head unit"; self._save(s); continue
+            if on_item: on_item(b.name)
             try:
                 how = self.push_one(b, c)
             except Exception as e:
@@ -162,6 +214,34 @@ class Uploader:
             self._save(s); n += 1
             if log: log(f"diagnostics upload: {b.name} {how}")
         return {"uploaded": n, "pending": len(self.pending()), "error": err}
+
+def link(run=subprocess.run):
+    """The connection the head unit is on now, as NetworkManager tells:
+    {"up": bool, "hotspot": bool, "ssid": "...", "type": "wifi"/"ethernet"/...}. A phone's hotspot: marked
+    metered (Android phones say so; any network can be set so), an iPhone's 172.20.10.x network, or
+    Bluetooth / USB tethering. "up" is a network joined, not proof of internet (an upload tells)."""
+    none = {"up": False, "hotspot": False, "ssid": "", "type": ""}
+    try:
+        r = run(["nmcli", "-t", "-e", "no", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev", "status"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return none
+    devs = []
+    for line in (r.stdout or "").splitlines():
+        parts = line.split(":", 3)
+        if len(parts) == 4 and parts[2] == "connected" and parts[1] not in ("loopback", "wifi-p2p", "bridge", "tun", "dummy"):
+            devs.append(parts)
+    if not devs: return none
+    rank = {"ethernet": 0, "wifi": 1}
+    dev, typ, _, conn = sorted(devs, key=lambda d: rank.get(d[1], 2))[0]
+    try:
+        d = run(["nmcli", "-t", "-e", "no", "-f", "GENERAL.METERED,IP4.GATEWAY", "dev", "show", dev], capture_output=True, text=True, timeout=10).stdout or ""
+    except (OSError, subprocess.TimeoutExpired):
+        d = ""
+    vals = dict(l.split(":", 1) for l in d.splitlines() if ":" in l)
+    gw = vals.get("IP4.GATEWAY", "")
+    hotspot = (vals.get("GENERAL.METERED", "").startswith("yes") or typ in ("bt", "gsm", "cdma", "modem")
+               or gw.startswith("172.20.10.") or (typ == "ethernet" and dev.startswith(("usb", "rndis", "enx"))))
+    return {"up": True, "hotspot": bool(hotspot), "ssid": conn if typ == "wifi" else "", "type": typ}
 
 def metered(run=subprocess.run):
     """Is the connection metered (a phone hotspot), as NetworkManager tells? None if it can't say."""
@@ -188,4 +268,7 @@ if __name__ == "__main__":                       # tools/get-diag.sh --setup-upl
         print(json.dumps(u.configure(sys.argv[2], sys.argv[3], sys.stdin.read().splitlines())))
     elif cmd == "now": print(json.dumps(u.upload(log=print)))
     elif cmd == "status": print(json.dumps(u.summary()))
-    else: sys.exit("usage: hu_diag_upload.py pubkey | configure <repo> <age1...> < host-keys | now | status")
+    elif cmd == "prune":                         # prune [diag dir]   (bin/hu-diag.sh, after each new bundle; as root)
+        if len(sys.argv) > 2: u.diag = Path(sys.argv[2])
+        u.prune()
+    else: sys.exit("usage: hu_diag_upload.py pubkey | configure <repo> <age1...> < host-keys | now | status | prune [dir]")

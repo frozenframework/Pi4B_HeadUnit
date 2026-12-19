@@ -295,7 +295,9 @@ find "$USAGE" -name '*.jsonl' -mtime -7 2>/dev/null | while read -r f; do redact
 mkdir -p "$DIAG"
 tar -C "$T" -czf "$DIAG/$NAME.tar.gz.part" "$NAME" && mv "$DIAG/$NAME.tar.gz.part" "$DIAG/$NAME.tar.gz"
 chown -R "$U:$U" "$DIAG" 2>/dev/null
-ls -1t "$DIAG"/headunit-diag-*.tar.gz 2>/dev/null | tail -n +11 | xargs -r rm -f      # keep the newest 10
+# keep the newest 10 - and any not uploaded yet (the upload queue, bin/hu_diag_upload.py), up to 30 in all
+HU_CONF=${HU_CONF:-/etc/headunit/headunit.conf} python3 "$(dirname "$0")/hu_diag_upload.py" prune "$DIAG" 2>/dev/null \
+  || ls -1t "$DIAG"/headunit-diag-*.tar.gz 2>/dev/null | tail -n +11 | xargs -r rm -f
 if [ -d "$B" ]; then                                                                 # and 3 on the SD card
   mkdir -p "$B/diag" && cp "$DIAG/$NAME.tar.gz" "$B/diag/$NAME.part" 2>/dev/null && sync \
     && mv "$B/diag/$NAME.part" "$B/diag/$NAME.tar.gz"                                # (FAT: whole files only)

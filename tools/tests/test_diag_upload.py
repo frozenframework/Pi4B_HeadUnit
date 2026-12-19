@@ -18,9 +18,11 @@ recipient = subprocess.run(["age-keygen", "-y", str(key)], check=True, capture_o
 hub = T / "hub.git"; git("init", "-q", "--bare", "-b", "main", str(hub)); git("config", "uploadpack.allowFilter", "true", cwd=hub)
 git("config", "receive.denyNonFastForwards", "true", cwd=hub)
 
+SEQ = iter(range(100000))
 def bundle(diag, vehicle, n, size=0):
-    w = T / f"w{vehicle}{n}"; (w / "x").mkdir(parents=True); (w / "x" / "report.txt").write_text(f"report {vehicle} {n}\n" + "z" * size)
-    name = f"headunit-diag-{vehicle}-1.2.78-2026121{n}-000000-manual.tar.gz"
+    k = next(SEQ)          # (every bundle its own name, as the time stamp gives them on the head unit)
+    w = T / f"w{vehicle}{n}-{k}"; (w / "x").mkdir(parents=True); (w / "x" / "report.txt").write_text(f"report {vehicle} {n}\n" + "z" * size)
+    name = f"headunit-diag-{vehicle}-1.2.78-2026121{n}-{k:06d}-manual.tar.gz"
     with tarfile.open(diag / name, "w:gz") as tf: tf.add(w / "x", arcname=name[:-7])
     return diag / name
 
@@ -133,10 +135,129 @@ print("5b) age 1.4 on the Mac: keys are made classic (-pq=false); a post-quantum
 
 # 6) wiring: the bridge's watch, set-up dirs, packages, the diagnostics line (never the key)
 br = (ROOT / "bin/hu-bridge.py").read_text(); diagsh = (ROOT / "bin/hu-diag.sh").read_text()
-assert 'app["diag_upload"] = asyncio.create_task(diag_upload_watch())' in br and 'C("DIAG_UPLOAD_METERED", "1") == "1"' in br
+assert 'app["diag_upload"] = asyncio.create_task(diag_upload_watch())' in br and '"uploadHotspot": C("DIAG_UPLOAD_METERED", "0") == "1"' in br
 assert '"upload": await asyncio.get_running_loop().run_in_executor(None, UPLOADER.summary)' in br
 assert "/var/lib/headunit/diag-upload" in (ROOT / "setup.d/80-nav.sh").read_text() and "install -d -m 700" in (ROOT / "setup.d/80-nav.sh").read_text()
 assert "  age " in (ROOT / "setup.d/10-packages.sh").read_text() and "\nage\n" in (ROOT / "config/packages.txt").read_text()
 assert "diag-upload/config.json" in diagsh and "id_ed25519" not in diagsh
 print("6) the bridge uploads in the background after the map is up; set-up folder private; age installed; diagnostics show the state, never the key")
+
+# 7) the queue: which connection (Wi-Fi, or a phone's hotspot), what's waiting, skip / put back, pruning
+def nm(status, show):
+    def run(cmd, **k):
+        out = status if cmd[-2:] == ["dev", "status"] else show.get(cmd[-1], "")
+        return type("R", (), {"stdout": out, "returncode": 0})()
+    return run
+home = nm("lo:loopback:connected (externally):lo\nwlan0:wifi:connected:Home: Net\np2p-dev-wlan0:wifi-p2p:disconnected:\n",
+          {"wlan0": "GENERAL.METERED:no (guessed)\nIP4.GATEWAY:192.168.1.1\n"})
+assert D.link(home) == {"up": True, "hotspot": False, "ssid": "Home: Net", "type": "wifi"}, D.link(home)
+android = nm("wlan0:wifi:connected:Pixel\n", {"wlan0": "GENERAL.METERED:yes (guessed)\nIP4.GATEWAY:10.71.3.1\n"})
+iphone = nm("wlan0:wifi:connected:Robert's iPhone\n", {"wlan0": "GENERAL.METERED:no (guessed)\nIP4.GATEWAY:172.20.10.1\n"})
+bt = nm("bnep0:bt:connected:Phone Network\n", {"bnep0": "GENERAL.METERED:unknown\n"})
+usb = nm("usb0:ethernet:connected:Wired connection 2\n", {"usb0": "GENERAL.METERED:no\nIP4.GATEWAY:192.168.42.129\n"})
+wired = nm("eth0:ethernet:connected:Shop\nwlan0:wifi:connected:Pixel\n", {"eth0": "GENERAL.METERED:no\n", "wlan0": "GENERAL.METERED:yes\n"})
+for run, hot in ((android, True), (iphone, True), (bt, True), (usb, True), (wired, False)):
+    l = D.link(run); assert l["up"] and l["hotspot"] is hot, (l, hot)
+assert D.link(nm("wlan0:wifi:disconnected:\nlo:loopback:connected (externally):lo\n", {}))["up"] is False
+assert D.link(lambda *a, **k: (_ for _ in ()).throw(OSError()))["up"] is False
+q = D.Uploader(T / "q", qd := T / "qd", "miata", allow_local=True); qd.mkdir(); q.configure(str(hub), recipient, [])
+qs = []
+for n in range(1, 6): qs.append(bundle(qd, "miata", n)); os.utime(qs[-1], (1000 + n, 1000 + n))
+assert [i["name"] for i in q.items()] == [b.name for b in reversed(qs)] and {i["state"] for i in q.items()} == {"waiting"}
+q.skip(qs[0].name); assert [p.name for p in q.pending()] == [b.name for b in qs[1:]] and q.items()[-1]["state"] == "skipped"
+seen = []; r = q.upload(limit=2, on_item=seen.append)
+assert r == {"uploaded": 2, "pending": 2, "error": ""} and seen == [qs[1].name, qs[2].name], (r, seen)
+q.skip(qs[0].name, on=False); assert q.pending()[0] == qs[0], "put back on the queue"
+try: q.skip("../etc/passwd"); raise AssertionError("bad name")
+except ValueError: pass
+st = {i["name"]: i["state"] for i in q.items()}; assert st[qs[1].name] == "uploaded" and st[qs[3].name] == "waiting"
+# pruning: the newest KEEP stay; older uploaded ones go; older waiting ones stay (up to KEEP_WAITING in all)
+pd = T / "pd"; pd.mkdir(); pq = D.Uploader(T / "pqd", pd, "miata", allow_local=True); pq.configure(str(hub), recipient, [])
+names = []
+for n in range(14):
+    f = pd / f"headunit-diag-miata-1.2.83-202612{n:02d}-000000-manual.tar.gz"; f.write_bytes(b"x"); os.utime(f, (2000 + n, 2000 + n)); names.append(f.name)
+s2 = pq.status(); s2["uploaded"] = {names[0]: 1, names[1]: 1}; pq._save(s2)          # the 2 oldest uploaded, 12 waiting
+gone = pq.prune(keep=10, keep_waiting=12)
+assert gone == [names[1], names[0]], gone                                              # the waiting ones all stay
+gone = pq.prune(keep=10, keep_waiting=10); assert gone == [names[3], names[2]], gone   # past keep_waiting: the oldest go
+nq = D.Uploader(T / "nq", pd); assert len(nq.prune(keep=3)) == 7, "not set up: just the newest"
+r = subprocess.run(["bash", "-n", str(ROOT / "bin/hu-diag.sh")]); assert r.returncode == 0
+assert 'hu_diag_upload.py" prune "$DIAG"' in diagsh and "tail -n +11" in diagsh, "hu-diag.sh prunes through the queue (old way if that fails)"
+import hu_track as HT
+tk = HT.Tracks(T / "tmaps", T / "tdata", "miata"); tk.export_dir.mkdir(parents=True)
+for n in range(45):
+    f = tk.export_dir / f"track-miata-s{n:02d}.tar.gz"; f.write_bytes(b"x"); os.utime(f, (3000 + n, 3000 + n))
+tk.waiting = lambda: {"track-miata-s00.tar.gz", "track-miata-s03.tar.gz"}
+sid = tk.new_session("", "test", "circuit"); tk.finish(sid, {})
+left = sorted(p.name for p in tk.export_dir.glob("track-*.tar.gz"))
+assert "track-miata-s00.tar.gz" in left and "track-miata-s03.tar.gz" in left and "track-miata-s01.tar.gz" not in left and len(left) == 42, len(left)
+print("7) the queue: Wi-Fi told from a phone's hotspot (Android, iPhone, Bluetooth, USB); skip / put back; waiting files never pruned away")
+
+# 8) the bridge: waits on the hotspot, Upload now, by itself on Wi-Fi, the setting, the map's count
+import socket, urllib.request
+sock = socket.socket(); sock.bind(("127.0.0.1", 0)); port = sock.getsockname()[1]; sock.close()
+fb_ = T / "fakebin"; fb_.mkdir(); NM = T / "nm-now"
+(fb_ / "nmcli").write_text(f"""#!/usr/bin/env bash
+case "$*" in *"dev status"*) sed -n 1p {NM} | tr '|' '\\n' ;; *"dev show"*) sed -n 2p {NM} | tr '|' '\\n' ;; esac
+""")
+(fb_ / "nmcli").chmod(0o755)
+hot = "wlan0:wifi:connected:Robert's iPhone\nGENERAL.METERED:no|IP4.GATEWAY:172.20.10.1\n"
+wifi = "wlan0:wifi:connected:Home\nGENERAL.METERED:no|IP4.GATEWAY:192.168.1.1\n"
+NM.write_text(hot)
+bd = T / "bdiag"; bd.mkdir(); bup = T / "bup"; bdata = T / "bdata"; (bdata / "track" / "export").mkdir(parents=True)
+D.Uploader(bup, bd, "miata", allow_local=True).configure(str(hub), recipient, [])
+bb = [bundle(bd, "miata", n) for n in (1, 2, 3)]
+for d in ("user", "usage", "run"): (T / "b" / d).mkdir(parents=True, exist_ok=True)
+(T / "b" / "hu.conf").write_text(f"BRIDGE_PORT={port}\nPHONE_LINK=0\nCONTACTS=0\nROUTING_WARM_DELAY=9999\nDIAG_AUTO=0\nAUDIO_ROUTE=0\nLISTEN=0\n"
+                                 f"VEHICLE_ID=miata\nDIAG_DIR={bd}\nDIAG_UPLOAD_DIR={bup}\nDIAG_UPLOAD_LOCAL=1\nDIAG_UPLOAD_START_WAIT=0\nDIAG_UPLOAD_EVERY=0.5\n")
+benv = {**os.environ, "PATH": f"{fb_}:{os.environ['PATH']}", "HU_CONF": str(T / "b" / "hu.conf"), "USER_DIR": str(T / "b" / "user"), "DATA_DIR": str(bdata),
+        "APP_DIR": str(ROOT / "apps"), "USAGE_LOG_DIR": str(T / "b" / "usage"), "MEDIA_ROOT": str(T / "media"), "POWER_STATE_FILE": str(T / "b" / "st.json"),
+        "HOME": str(T / "b"), "XDG_RUNTIME_DIR": str(T / "b" / "run")}
+def call(pth, body=None):
+    rq = urllib.request.Request(f"http://127.0.0.1:{port}{pth}", data=json.dumps(body).encode() if body is not None else None, headers={"Content-Type": "application/json"})
+    return json.loads(urllib.request.urlopen(rq, timeout=60).read())
+def until(f, s=20):
+    end = time.time() + s
+    while time.time() < end:
+        v = f()
+        if v: return v
+        time.sleep(0.25)
+    raise AssertionError("timed out")
+in_hub = lambda: set(git("--git-dir", str(hub), "ls-tree", "-r", "--name-only", "main").splitlines())
+bproc = subprocess.Popen([sys.executable, str(ROOT / "bin/hu-bridge.py")], env=benv, stdout=open(T / "b" / "b.log", "a"), stderr=subprocess.STDOUT)
+try:
+    def up_yet():
+        try: return call("/api/settings")
+        except OSError: return None
+    until(up_yet)
+    until(lambda: call("/api/status")["uploads"] == 3)                       # the map's count
+    u = call("/api/uploads")
+    assert u["on"] and u["link"]["hotspot"] and not u["hotspotOk"] and u["waiting"] == 3 and [i["state"] for i in u["items"]] == ["waiting"] * 3, u
+    time.sleep(1.5); assert call("/api/uploads")["waiting"] == 3, "on the hotspot: waits"
+    assert call("/api/uploads", {"op": "skip", "kind": "diag", "name": bb[0].name})["ok"]
+    until(lambda: call("/api/status")["uploads"] == 2)
+    assert call("/api/uploads", {"op": "now"})["ok"]                         # Upload now: the hotspot too
+    until(lambda: {f"miata/{bb[1].name}.age", f"miata/{bb[2].name}.age"} <= in_hub())
+    until(lambda: call("/api/uploads")["waiting"] == 0)
+    assert f"miata/{bb[0].name}.age" not in in_hub(), "skipped: stays on the head unit"
+    NM.write_text(wifi); b4 = bundle(bd, "miata", 4)                          # on Wi-Fi: by itself
+    until(lambda: f"miata/{b4.name}.age" in in_hub())
+    until(lambda: (lambda u: not u["busy"] and u["waiting"] == 0)(call("/api/uploads")))   # (that round over, before the network changes)
+    NM.write_text(hot); b5 = bundle(bd, "miata", 5); time.sleep(1.5)
+    assert f"miata/{b5.name}.age" not in in_hub() and call("/api/uploads")["waiting"] == 1
+    call("/api/settings", {"uploadHotspot": True})                            # the setting: the hotspot is fine
+    until(lambda: f"miata/{b5.name}.age" in in_hub())
+    assert call("/api/uploads", {"op": "queue", "kind": "diag", "name": bb[0].name})["ok"]
+    until(lambda: f"miata/{bb[0].name}.age" in in_hub())
+    u = call("/api/uploads"); assert u["waiting"] == 0 and not u["error"] and {i["state"] for i in u["items"]} == {"uploaded"} and u["last"], u
+    try: call("/api/uploads", {"op": "skip", "kind": "diag", "name": "../../etc/passwd"}); raise AssertionError("bad name")
+    except urllib.error.HTTPError as e: assert e.code == 400
+    logs = "".join(p.read_text() for p in (T / "b" / "usage").glob("*.jsonl"))
+    assert '"upload_now"' in logs and '"diag_upload"' in logs and "Home" not in logs and "iPhone" not in logs, "no network names in the log"
+finally:
+    bproc.terminate(); bproc.wait(5)
+print("8) the bridge: on the phone's hotspot it waits (Upload now or the setting send it); on Wi-Fi by itself; skip / put back; the map's count")
+for k in ("upInfo", "upNow", "uploadHotspot", "upList"): assert f'id="{k}"' in (ROOT / "apps/theme/index.html").read_text(), k
+th = (ROOT / "apps/theme/theme.js").read_text(); nv = (ROOT / "apps/nav/nav.js").read_text()
+assert "'uploadHotspot']) {" in th and "/api/uploads" in th and "uploadBadge(st.uploads)" in nv
 print("diag upload: all tests passed")

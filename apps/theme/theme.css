@@ -156,6 +156,12 @@ main { overscroll-behavior: contain; padding-bottom: 28px; scroll-padding-bottom
 /* Settings > Sound: "Your devices" / "Found nearby" */
 .grouphead { margin: 14px 2px 2px; font-size: 15px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); opacity: .85; }
 
+/* Settings > Developer > Uploads: the queue */
+.upItem { min-height: 62px; padding-inline-start: 18px; }
+.upItem b { font-size: 18px; font-weight: 600; }
+.upItem.uploaded b, .upItem.skipped b { color: var(--muted); }
+.upItem.waiting .sub { color: var(--accent); }
+
 /* Settings > Developer > Wi-Fi: the networks list and the password keyboard */
 .wifiNet .sub .lock { opacity: .8; }
 .bars { display: inline-flex; gap: 2px; align-items: flex-end; height: 16px; margin-right: 6px; vertical-align: -2px; }

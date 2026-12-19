@@ -50,6 +50,7 @@ class Tracks:
     def __init__(self, maps_dir, data_dir, vehicle=""):
         self.db_file = Path(maps_dir) / "tracks.json.gz"
         self.dir = Path(data_dir) / "track"; self.sessions = self.dir / "sessions"; self.export_dir = self.dir / "export"
+        self.waiting = None     # () -> names of exports not uploaded yet (kept when pruning)
         self.vehicle = vehicle or "headunit"
         self._db, self._mt = [], None; self.lock = threading.Lock()
 
@@ -155,7 +156,12 @@ class Tracks:
                 data = text.encode(); ti = tarfile.TarInfo(f"{base}/{name}"); ti.size = len(data); ti.mtime = int(time.time())
                 tf.addfile(ti, io.BytesIO(data))
         os.replace(tmp, out)
-        for old in sorted(self.export_dir.glob("track-*.tar.gz"), key=lambda p: p.stat().st_mtime)[:-40]: old.unlink(missing_ok=True)
+        # the newest 40 kept - and any still waiting to upload (self.waiting: set by the bridge), up to 80 in all
+        olds = sorted(self.export_dir.glob("track-*.tar.gz"), key=lambda p: p.stat().st_mtime)[:-40]
+        waiting = self.waiting() if self.waiting else set()
+        for i, old in enumerate(olds):
+            if old.name in waiting and len(olds) - i <= 40: continue
+            old.unlink(missing_ok=True)
         return out
 
     def recover(self):

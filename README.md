@@ -496,9 +496,16 @@ then drives the route by itself at about 35 mph.
 
 ### Diagnostics from anywhere (a private GitHub repo, readable only on your Mac)
 Every diagnostics bundle (Settings → Developer, the automatic one after a slow start, `tools/get-diag.sh`)
-is uploaded the next time the head unit has internet, encrypted so that only your Mac can open it
-(`bin/hu_diag_upload.py`). Read them from anywhere with `tools/get-diag.sh --github [miata|f250|frontier]`:
-the newest 10 are decrypted and unpacked into `diag/`, just like over Wi-Fi.
+and every track session goes into an **upload queue** and is uploaded once the head unit is on Wi-Fi,
+encrypted so that only your Mac can open it (`bin/hu_diag_upload.py`). Collect them wherever you are; they
+wait on the head unit through key-offs. Read them from anywhere with `tools/get-diag.sh --github [miata|f250|frontier]`
+(track sessions: `tools/get-track.sh --github`): the newest 10 are decrypted and unpacked into `diag/`, just
+like over Wi-Fi.
+
+The queue is in Settings → Developer → **Uploads**: what's waiting, what's gone up, **Upload now**, and
+**Don't upload** / **Upload** per file (a skipped file stays on the head unit). A count on the map's Settings
+button shows how many are waiting. The head unit checks every minute, and right after a new bundle or track
+session. Nothing waiting is pruned away (the newest 10 bundles are kept, plus any not uploaded yet, up to 30).
 
 Set it up once (needs `brew install age` on the Mac):
 1. On GitHub, create a **private** repo, e.g. `frozenframework/headunit-diag` (empty is fine).
@@ -509,6 +516,8 @@ Set it up once (needs `brew install age` on the Mac):
 3. On GitHub: the repo → Settings → Deploy keys → Add deploy key, tick **Allow write access**, paste it.
    (Or the `gh repo deploy-key add` line it prints.)
 4. Test: `ssh headunit@miata-headunit.local python3 /opt/headunit/bin/hu_diag_upload.py now`
+   (age 1.4 on the Mac makes post-quantum keys by default, which the head units' age can't use yet:
+   `--setup-upload` makes a classic key, with `age-keygen -pq=false`.)
 
 - **Only you can read them**: the repo is private, and each bundle is encrypted with age to the Mac's key,
   so neither GitHub nor anyone holding a head unit (whose key can read the repo) can open one.
@@ -517,8 +526,11 @@ Set it up once (needs `brew install age` on the Mac):
   deletion on `main` makes that a guarantee.
 - **No token on the head unit**: its deploy key is made on the Pi and opens that one repo only. Remove it
   from Deploy keys to cut a head unit off.
-- **Data**: a few MB per bundle, on the phone hotspot too (`DIAG_UPLOAD_METERED=0` in headunit.conf: Wi-Fi
-  that isn't metered only). Bundles over 50 MB stay on the head unit.
+- **Wi-Fi, not the phone**: on a phone's hotspot the queue waits, to save mobile data (a bundle or track
+  session is a few MB). A hotspot is told by NetworkManager's metered flag (Android phones send it), an
+  iPhone's 172.20.10.x network, or Bluetooth / USB tethering. Settings → Developer → **Upload on the phone's
+  hotspot** allows it (`DIAG_UPLOAD_METERED=1` in headunit.conf makes that the default); **Upload now** always
+  uses whatever connection there is. Bundles over 50 MB stay on the head unit.
 
 ---
 

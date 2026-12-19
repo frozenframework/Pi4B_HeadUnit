@@ -95,7 +95,7 @@ DEFAULT_SETTINGS = {"theme": C("DEFAULT_THEME", "neon-overdrive"), "units": "imp
                     "btLowDelay": True, "mic": "auto", "traffic": True, "gMeter": C("G_METER", "0") == "1",
                     "focusMode": C("FOCUS_MODE", "1") == "1",
                     "trackOffer": C("TRACK_MODE", "0") == "1", "trackApp": "other", "trackCallouts": "splits", "trackUpload": True,
-                    "trackEmergency": []}
+                    "trackEmergency": [], "uploadHotspot": C("DIAG_UPLOAD_METERED", "0") == "1"}
 
 def read_json(p, default):
     try:
@@ -645,7 +645,7 @@ def diag_collect(why):
         path = (r.stdout.strip().splitlines() or [""])[-1]
         if r.returncode != 0 or not path.endswith(".tar.gz"):
             _diag["error"] = (r.stderr or r.stdout).strip()[-300:] or f"exit {r.returncode}"; return None
-        _diag["last"] = Path(path).name; usage("diag_collected", why=why)
+        _diag["last"] = Path(path).name; usage("diag_collected", why=why); upload_wake()
         log.info("diagnostics: %s (%s)", path, why); return _diag["last"]
     except Exception as e:
         _diag["error"] = str(e)[:300]; return None
@@ -674,30 +674,99 @@ async def diag_api(request):
 import hu_diag_upload
 UPLOADER = hu_diag_upload.Uploader(Path(C("DIAG_UPLOAD_DIR", "/var/lib/headunit/diag-upload")), DIAG_DIR, C("VEHICLE_ID", ""),
                                    allow_local=C("DIAG_UPLOAD_LOCAL", "0") == "1")
+# The upload queue: diagnostics bundles and track sessions not sent yet wait on the head unit (through
+# key-offs) and go up by themselves once it's on Wi-Fi - checked every CHECK_EVERY s, and right away after
+# a new bundle / track session or Upload now. On a phone's hotspot only with Settings > Developer > Upload
+# on the phone's hotspot (uploadHotspot), or Upload now. A failed upload waits RETRY_AFTER s (not Upload now).
+_up = {"busy": False, "item": None, "waiting": 0, "retry_at": 0.0, "force": False, "wake": None, "loop": None, "link": {}, "error": ""}
+
+def upload_wake(force=False):
+    """Look at the queue now (force: Upload now - any connection, no waiting after an error)."""
+    if force: _up["force"] = True
+    ev, lp = _up["wake"], _up.get("loop")
+    if ev and lp: lp.call_soon_threadsafe(ev.set)       # (from worker threads too: a new bundle, a track session)
+
+def uploaders():
+    return [(UPLOADER, "diag")] + ([(TRACK_UPLOADER, "track")] if settings().get("trackUpload") is not False else [])
+
+def upload_waiting():
+    n = sum(len(up.pending()) for up, _ in uploaders() if up.config())
+    _up["waiting"] = n; return n
+
+def upload_round(force=False):
+    """One pass of the queue (in a worker thread). -> why it stopped: "", "empty", "not set up", "offline", "hotspot", "retry", "error"."""
+    if not UPLOADER.config(): _up["waiting"] = 0; return "not set up"
+    if not upload_waiting(): return "empty"
+    if not force and time.time() < _up["retry_at"]: return "retry"
+    link = hu_diag_upload.link(); _up["link"] = link
+    if not link["up"]: return "offline"
+    if link["hotspot"] and not force and not settings().get("uploadHotspot"): return "hotspot"
+    _up["busy"] = True; _up["error"] = ""
+    try:
+        for up, what in uploaders():
+            while True:
+                r = up.upload(metered=link["hotspot"], log=log.info, on_item=lambda n: _up.__setitem__("item", n))
+                if r.get("uploaded") or r.get("error"):
+                    usage("diag_upload", what=what, n=r.get("uploaded"), pending=r.get("pending"), err=(r.get("error") or None) and r["error"][:80],
+                          hotspot=link["hotspot"], forced=force or None)
+                if r.get("error"):
+                    _up["error"] = r["error"]; _up["retry_at"] = time.time() + float(C("DIAG_UPLOAD_RETRY", str(hu_diag_upload.RETRY_AFTER)))
+                    return "error"
+                if not r.get("uploaded") or not r.get("pending"): break
+        _up["retry_at"] = 0.0; return ""
+    finally:
+        _up["busy"] = False; _up["item"] = None; upload_waiting()
+
 async def diag_upload_watch():
-    """Every few minutes, after the map is up: bundles not uploaded yet go up while there's internet (on a
-    phone hotspot too, unless DIAG_UPLOAD_METERED=0). Nothing to do until it's set up from the Mac."""
+    """The queue, once the map is on screen (so uploads never slow the start-up)."""
+    _up["wake"], _up["loop"] = asyncio.Event(), asyncio.get_running_loop()
     await map_up(float(C("DIAG_UPLOAD_START_WAIT", "120")))
     loop = asyncio.get_running_loop()
     while True:
+        _up["wake"].clear(); force, _up["force"] = _up["force"], False
         try:
-            for up, what in ((UPLOADER, "diag"), (TRACK_UPLOADER, "track")):      # (track sessions: Settings > Track mode > Upload)
-                if what == "track" and settings().get("trackUpload") is False: continue
-                if not (up.config() and up.pending()): continue
-                m = await loop.run_in_executor(None, hu_diag_upload.metered)
-                r = await loop.run_in_executor(None, lambda: up.upload(metered=bool(m), allow_metered=C("DIAG_UPLOAD_METERED", "1") == "1",
-                                                                       log=log.info))
-                if r.get("uploaded") or r.get("error"):
-                    usage("diag_upload", what=what, n=r.get("uploaded"), pending=r.get("pending"), err=(r.get("error") or None) and r["error"][:80], metered=m)
+            await loop.run_in_executor(None, upload_round, force)
         except Exception as e:
-            log.warning("diagnostics upload: %s", e)
-        await asyncio.sleep(float(C("DIAG_UPLOAD_EVERY", str(hu_diag_upload.UPLOAD_EVERY))))
+            _up["busy"] = False; log.warning("diagnostics upload: %s", e)
+        try: await asyncio.wait_for(_up["wake"].wait(), timeout=float(C("DIAG_UPLOAD_EVERY", str(hu_diag_upload.CHECK_EVERY))))
+        except asyncio.TimeoutError: pass
+
+UPLOAD_NAME_RE = re.compile(r"^(headunit-diag|track)-[A-Za-z0-9._-]+\.tar\.gz$")
+async def uploads_api(request):
+    """Settings > Developer > Uploads. GET: the queue and the connection. POST {op: now} (Upload now),
+    {op: skip|queue, kind: diag|track, name} (take one off the queue / put it back; the file stays)."""
+    loop = asyncio.get_running_loop()
+    if request.method == "POST":
+        b = await request.json(); op = b.get("op")
+        if op == "now":
+            upload_wake(force=True); usage("upload_now", waiting=_up["waiting"]); return web.json_response({"ok": True})
+        if op in ("skip", "queue"):
+            name = str(b.get("name") or "")
+            up = TRACK_UPLOADER if b.get("kind") == "track" else UPLOADER
+            if not UPLOAD_NAME_RE.match(name): return web.json_response({"ok": False, "error": "name"}, status=400)
+            try: await loop.run_in_executor(None, up.skip, name, op == "skip")
+            except ValueError as e: return web.json_response({"ok": False, "error": str(e)}, status=400)
+            usage("upload_" + op, what=up.kind); await loop.run_in_executor(None, upload_waiting)
+            if op == "queue": upload_wake()
+            return web.json_response({"ok": True})
+        return web.json_response({"ok": False, "error": "op"}, status=400)
+    def look():
+        on = bool(UPLOADER.config())
+        items = sorted(UPLOADER.items() + (TRACK_UPLOADER.items() if on else []), key=lambda i: -i["at"])[:20] if on else []
+        st = UPLOADER.status()
+        return {"on": on, "link": hu_diag_upload.link(), "hotspotOk": bool(settings().get("uploadHotspot")),
+                "trackOk": settings().get("trackUpload") is not False, "busy": _up["busy"], "item": _up["item"],
+                "waiting": upload_waiting() if on else 0, "error": _up["error"] or st.get("error", ""),
+                "retryIn": max(0, int(_up["retry_at"] - time.time())) if _up["error"] else 0,
+                "last": max(st.get("last") or 0, TRACK_UPLOADER.status().get("last") or 0) or None, "items": items}
+    return web.json_response(await loop.run_in_executor(None, look))
 
 # ---------------------------------------------------------------- track mode (bin/hu_track.py, apps/nav/track.js)
 import hu_track
 TRACKS = hu_track.Tracks(MAPS_DIR, DATA_DIR, C("VEHICLE_ID", ""))
 TRACK_UPLOADER = hu_diag_upload.Uploader(Path(C("DIAG_UPLOAD_DIR", "/var/lib/headunit/diag-upload")), TRACKS.export_dir, C("VEHICLE_ID", ""),
                                          allow_local=C("DIAG_UPLOAD_LOCAL", "0") == "1", kind="track")
+TRACKS.waiting = lambda: {p.name for p in TRACK_UPLOADER.pending()} if TRACK_UPLOADER.config() else set()
 GPS_RATE_CMD = C("GPS_RATE_CMD", "sudo -n /opt/headunit/bin/hu-gps-setup.py --rate")
 TRACK = {"on": False, "session": None, "since": 0, "emergency": False}
 
@@ -776,6 +845,7 @@ async def track_api(request):
         if op == "end":
             path = await loop.run_in_executor(None, TRACKS.finish, b.get("session"), b.get("summary") or {}, settings().get("trackApp") or "other")
             if TRACK["session"] == b.get("session"): TRACK["session"] = None
+            upload_wake()                                  # (on Wi-Fi: up right away; otherwise it waits in the queue)
             laps = (b.get("summary") or {}).get("laps") or []
             usage("track_session", op="end", laps=len(laps), best=min((l["time"] for l in laps if l.get("time")), default=None))
             return web.json_response({"ok": True, "export": path.name})
@@ -1552,6 +1622,8 @@ async def settings_api(request):
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if {"btDriver", "btCarToo", "mic"} & set(body) and not _bt["busy"]:     # Settings > Sound: the sound moves right away
         asyncio.get_running_loop().run_in_executor(None, audio_apply)
+    if {"uploadHotspot", "trackUpload"} & set(body):
+        upload_wake()
     if "btLowDelay" in body and AUDIO_ROUTE:
         asyncio.create_task(low_delay_changed(bool(s.get("btLowDelay"))))
     return web.json_response(s)
@@ -2033,7 +2105,7 @@ async def status(request):
         "gps": {**gps.info(), "plugged": usb_gps_plugged(C("SYS_USB", "/sys/bus/usb/devices")),
                 "setup": gps_setup()}, "power": st, "radio": radio.status(), "sources": sources(), "theme": settings().get("theme"),
         "vehicle": C("VEHICLE_NAME", ""), "fuel": FUEL_TYPE, "night": st.get("illum", False), "version": VERSION,
-        "dayNight": settings().get("dayNight", False), "contactsSync": contacts_sync_now(),
+        "dayNight": settings().get("dayNight", False), "contactsSync": contacts_sync_now(), "uploads": _up["waiting"],
         "audio": {"lead": round(router.lead, 2) if AUDIO_ROUTE else 0, "bt": _bt["route"].get("bt", [])}})
 
 def contacts_sync_now():
@@ -2535,6 +2607,7 @@ def make_app():
     app.router.add_route("*", "/api/boot", boot_api)
     app.router.add_route("*", "/api/diag", diag_api)
     app.router.add_get("/api/diag/{name}", diag_api)
+    app.router.add_route("*", "/api/uploads", uploads_api)
     app.router.add_get("/api/contacts/{what}", contacts_api)
     app.router.add_post("/api/log", log_api)
     app.router.add_post("/api/maps/update", maps_update)

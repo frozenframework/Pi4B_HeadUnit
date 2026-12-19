@@ -165,6 +165,9 @@ body[data-app="nav"] { position: fixed; inset: 0 0 0 var(--rail); height: auto; 
 #rail button { flex: 1 1 0; min-height: 0; padding: 4px 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
 #rail .ico svg { width: 34px; height: 34px; }
 #rail .lbl { font-size: 13px; line-height: 1.1; text-align: center; font-weight: 600; }
+#rail button { position: relative; }
+#rail .railBadge { position: absolute; top: 6px; right: 10px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px;
+  background: var(--accent); color: var(--bg); font-size: 13px; font-weight: 800; line-height: 22px; text-align: center; pointer-events: none; }
 #rail button.on { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel));
   box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 40%, transparent); }
 @media (max-height: 420px) { #rail .ico svg { width: 26px; height: 26px; } #rail .lbl { font-size: 12px; } }

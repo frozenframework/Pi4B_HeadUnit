@@ -88,13 +88,14 @@ function wireSkins() {
 }
 const onOff = (v) => v ? t('common.on') : t('common.off');
 function switches() {
-  for (const k of ['startOnMap', 'voice', 'nightAuto', 'syncHudiyColors', 'routeChoices', 'btSpeakerAuto', 'btCarToo', 'btLowDelay', 'traffic', 'gMeter', 'focusMode', 'trackOffer', 'trackUpload']) {
+  for (const k of ['startOnMap', 'voice', 'nightAuto', 'syncHudiyColors', 'routeChoices', 'btSpeakerAuto', 'btCarToo', 'btLowDelay', 'traffic', 'gMeter', 'focusMode', 'trackOffer', 'trackUpload', 'uploadHotspot']) {
     const b = $(k); b.textContent = onOff(S[k]); b.classList.toggle('on', !!S[k]);
     b.onclick = async () => {
       S = await saveSettings({ [k]: !S[k] }); logEvent('setting', { k, v: S[k] }); switches();
       if (k === 'startOnMap') toast(t(S[k] ? 'set.start_map_on' : 'set.start_map_off'), 4000);
       if (k === 'btLowDelay') toast(t('set.bt_low_delay_restart'), 5000);
       if (k === 'traffic') trafficInfo();
+      if (k === 'uploadHotspot' || k === 'trackUpload') uploadsInfo();
     };
   }
   // choices (not on / off): a drop-down menu with all of them
@@ -465,9 +466,51 @@ async function diagInfo(r) {
   $('diagInfo').textContent = r.error ? t('set.diag_failed', { error: r.error })
     : b.length ? t('set.diag_saved', { name: b[0].name, size: mb(b[0].size) }) : '';
 }
+// the upload queue (bin/hu_diag_upload.py via /api/uploads): diagnostics and track sessions waiting for Wi-Fi
+let upTimer = null;
+function upItemName(i) {
+  const when = new Date(i.at * 1000).toLocaleString(langTag(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const why = i.kind === 'diag' ? (i.name.match(/-\d{8}-\d{6}-([a-z0-9_-]+)\.tar\.gz$/) || [])[1] : '';
+  return `${t(i.kind === 'track' ? 'set.up_track' : 'set.up_diag')} · ${when}${why ? ' · ' + why : ''}`;
+}
+async function uploadsInfo() {
+  const r = await api('/api/uploads').catch(() => null); if (!r) return;
+  const mb = (n) => (n / 2 ** 20).toLocaleString(langTag(), { maximumFractionDigits: 1 }) + ' MB', L = r.link || {};
+  const net = !L.up ? t('set.up_net_none') : L.hotspot ? t('set.up_net_hotspot') : L.ssid ? t('set.up_net_wifi', { ssid: L.ssid }) : t('set.up_net_wired');
+  const n = r.waiting || 0;
+  const line = !r.on ? t('set.up_not_set_up', { host: SYS?.hostname || 'this head unit' })
+    : r.busy ? t('set.up_busy', { n })
+    : !n ? (r.last ? t('set.up_all_done_at', { when: new Date(r.last * 1000).toLocaleString(langTag(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }) : t('set.up_all_done'))
+    : r.error ? t('set.up_error', { n, error: r.error, min: Math.max(1, Math.ceil((r.retryIn || 0) / 60)) })
+    : !L.up ? t('set.up_wait_wifi', { n })
+    : L.hotspot && !r.hotspotOk ? t('set.up_wait_hotspot', { n })
+    : t('set.up_soon', { n });
+  $('upInfo').innerHTML = esc(line) + (r.on ? `<br><span class="muted">${esc(net)}</span>` : '');
+  $('upNow').disabled = !r.on || r.busy || !n; $('upNow').textContent = r.busy ? t('set.up_uploading') : t('set.up_now');
+  $('uploadHotspot').closest('.opt').classList.toggle('hidden', !r.on);
+  const items = r.items || [];
+  const chip = (i) => i.name === r.item ? t('set.up_uploading') : i.kind === 'track' && i.state === 'waiting' && !r.trackOk ? t('set.up_track_off')
+    : t({ waiting: 'set.up_waiting', uploaded: 'set.up_uploaded', skipped: 'set.up_skipped', too_big: 'set.up_too_big' }[i.state] || 'set.up_waiting');
+  $('upList').innerHTML = items.map((i, k) => `<div class="opt upItem ${esc(i.state)}"><div><b>${esc(upItemName(i))}</b><div class="sub">${esc(chip(i))} · ${esc(mb(i.size))}</div></div>
+    ${i.state === 'waiting' && i.name !== r.item ? `<button class="ghost" data-up="skip" data-k="${k}">${esc(t('set.up_skip'))}</button>`
+      : i.state === 'skipped' ? `<button class="ghost" data-up="queue" data-k="${k}">${esc(t('set.up_queue'))}</button>` : ''}</div>`).join('');
+  $('upList').querySelectorAll('[data-up]').forEach(b => b.onclick = async () => {
+    const i = items[+b.dataset.k]; b.disabled = true;
+    await api('/api/uploads', { json: { op: b.dataset.up, kind: i.kind, name: i.name } }).catch(() => null); uploadsInfo();
+  });
+  // while the Developer page is open: quick updates during an upload, slower otherwise
+  clearTimeout(upTimer);
+  if (!$('dev').classList.contains('hidden')) upTimer = setTimeout(uploadsInfo, r.busy ? 2000 : 8000);
+}
+function wireUploads() {
+  $('upNow').onclick = async () => {
+    $('upNow').disabled = true; $('upNow').textContent = t('set.up_uploading');
+    await api('/api/uploads', { json: { op: 'now' } }).catch(() => null); setTimeout(uploadsInfo, 1200);
+  };
+}
 async function dev() {
   bootInfo(); diagInfo();
-  SYS = await api('/api/system').catch(() => null) || SYS || {};
+  SYS = await api('/api/system').catch(() => null) || SYS || {}; uploadsInfo();
   const b = $('sshBtn'); b.textContent = onOff(SYS.ssh); b.classList.toggle('on', !!SYS.ssh);
   $('pwWarn').classList.toggle('hidden', !SYS.default_password);
   $('devInfo').innerHTML = [
@@ -480,7 +523,7 @@ function wireDiag() {
   $('diagBtn').onclick = async () => {
     $('diagBtn').disabled = true; $('diagBtn').textContent = t('set.diag_busy'); $('diagInfo').textContent = '';
     const r = await api('/api/diag', { json: { op: 'collect' } }).catch(() => null);
-    diagInfo(r ? { ...r, busy: false } : null);
+    diagInfo(r ? { ...r, busy: false } : null); uploadsInfo();
   };
 }
 function wireContacts() {
@@ -805,7 +848,7 @@ function askGoBack(v, cur) {
   $('updCheck').onclick = async () => { const r = await api('/api/update/check', { json: {} }); toast(r.message || ''); setTimeout(updates, 2000); };
   $('exitBtn').onclick = exitSettings;
   mainCue = scrollCue(document.querySelector('main')); scrollCue($('side'));
-  wireVoice(); wireSkins(); cards(); switches(); wireDisplay(); followTheme((s) => { S = s; cards(); }); wireRegion(); wireDev(); wireTraffic(); wireContacts(); wireDiag(); wireCams(); wireSound(); page(new URLSearchParams(location.search).get('page') || 'skins');
+  wireVoice(); wireSkins(); cards(); switches(); wireDisplay(); followTheme((s) => { S = s; cards(); }); wireRegion(); wireDev(); wireTraffic(); wireContacts(); wireDiag(); wireUploads(); wireCams(); wireSound(); page(new URLSearchParams(location.search).get('page') || 'skins');
   setInterval(() => { if (!$('maps').classList.contains('hidden')) mapProgress(); }, 2000);
   setInterval(() => { if ((contactsBusy && !$('maps').classList.contains('hidden')) || !$('dev').classList.contains('hidden')) contactsInfo(); }, 1500);
   setInterval(() => { if (!$('dev').classList.contains('hidden')) gpsInfo(); }, 3000);

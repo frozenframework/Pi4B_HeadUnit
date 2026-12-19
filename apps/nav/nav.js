@@ -1537,6 +1537,14 @@ async function openFavorites() {
   $('favPanel').classList.remove('hidden');
 }
 // contacts coming in from the phone: a chip at the top of the map with a progress bar (and in the address book)
+// diagnostics / track sessions waiting to upload (Settings > Developer > Uploads): a small count on Settings
+function uploadBadge(n) {
+  const b = document.querySelector('#rail [data-app-btn="settings"]'); if (!b) return;
+  let d = b.querySelector('.railBadge');
+  if (!n) { d?.remove(); return; }
+  if (!d) { d = document.createElement('span'); d.className = 'railBadge'; b.appendChild(d); }
+  d.textContent = n > 9 ? '9+' : String(n); d.title = t('nav.uploads_waiting', { n });
+}
 let chipTimer = null, chipDoneAt = null;
 function showContactsChip(p) {
   const chip = $('contactsChip');
@@ -1929,7 +1937,7 @@ async function main() {
     if (!PREVIEW) requestAnimationFrame(frame);       // the arrow and camera, every frame
     const st = await api('/api/status').catch(() => null);
     if (st && !st.maps.basemap) $('nomaps').classList.remove('hidden');
-    state.night = !!st?.night; applyNight();
+    state.night = !!st?.night; applyNight(); uploadBadge(st?.uploads);
     if (params.get('route')) {
       const [a, b] = params.get('route').split(';').map(s => s.split(',').map(Number));
       state.pos = a;
@@ -1957,7 +1965,7 @@ async function main() {
     const st = await api('/api/status').catch(() => null); if (!st) return;
     state.night = !!st.night; applyNight();
     state.audioLead = +(st.audio?.lead || 0);          // Bluetooth headphones: their sound comes this much later
-    showContactsChip(st.contactsSync);
+    showContactsChip(st.contactsSync); uploadBadge(st.uploads);
     if (st.theme && st.theme !== state.theme?.id && !PREVIEW && !params.get('theme')) setTheme(st.theme, false);   // day/night skins: sunrise/sunset
   }, 10000);
 
