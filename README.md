@@ -371,9 +371,10 @@ direction, made sparse beside the routing data in `/var/lib/headunit/traffic`), 
   the top of a USB stick and plug it in). Only per-road, per-hour speeds leave your computer.
 
 ### Track mode (Miata: `TRACK_MODE=1`)
-Lap timing on a circuit and run timing at an autocross, with the GPS at its fastest (the Adafruit at 10 fixes a
-second while track mode is on). Start it from the card that comes up when you drive slowly into a road course or
-kart track on the map, by saying "track mode" / "autocross", or from Settings → Driving → Track mode.
+Lap timing on a circuit, run timing at an autocross or a RallyCross, stage rally with pace notes, and TSD rally,
+with the GPS at its fastest (the Adafruit at 10 fixes a second while track mode is on). Start it from the card that
+comes up when you drive slowly into a road course or kart track on the map, by saying "track mode" / "autocross" /
+"rallycross" / "stage rally" / "road rally", or from Settings → Driving → Track mode.
 
 - **Circuit**: the start/finish line is set once per track and kept - parked on it, *Set it here*; or tap where
   it crosses the track's outline. Then: the lap clock, the **live delta** against your best lap at the same spot
@@ -384,6 +385,30 @@ kart track on the map, by saying "track mode" / "autocross", or from Settings �
 - **Autocross**: stop at the start lights, *Set start*; the timer starts when you go. The first run is kept when
   you stop: tap where the finish lights were on your own line (or tap *Finish* / say "finish" as you cross them)
   and its time is worked out from the recording. Runs after that are timed start to finish.
+- **RallyCross** (SCCA-style: autocross on dirt or grass): start and finish set the same way as autocross. After
+  each run, add its **cones** (+2 s each; Settings → *RallyCross penalty per cone*) or mark it **off course (DNF)**,
+  then *Save run*: the runs are listed raw / penalty / total and ranked by the total, which is what's said out loud.
+- **Stage rally** (point-to-point stages on closed roads): make a stage **from the map** (tap its start, then its
+  finish: the road between them, from the routing) or **by driving it** once slowly (*New by driving*). Its **pace
+  notes** are worked out from the road's shape (`bin/hu_pacenotes.py`): corners graded **1 (slowest) to 6
+  (fastest)** by their radius, hairpins and squares, *tightens* / *opens* / *long*, and the distance to the next
+  corner the way co-drivers call it ("100", "into"). A **recce** (drive it slowly) improves them with your actual
+  line; on a recce, **hold the mic button** and say a note at its spot ("caution, ruts") - your own recording is
+  played there on every run, after the auto note or in its place (*Notes*: play, delete, grade a corner up or down).
+  A **timed run** starts as you cross the start line and ends at the flying finish: stage time, live delta, splits
+  and progress on the left, the next note big on the right, each note spoken about 4 s before its corner at your
+  speed (Settings → *Pace notes*, *Call notes*). Before the first timed run of a session you confirm the stage is
+  **closed to traffic** - on open roads use TSD instead. Voice notes stay on the head unit: never uploaded, never
+  in the diagnostics.
+- **TSD rally** (time-speed-distance, public roads at legal speeds): how many seconds **early or late** you are
+  against the ideal time at the CAST (set average speed), with how much faster or slower to drive, a calibrated
+  **odometer**, a GPS **rally clock** to the second, **checkpoints** (button, or say "checkpoint") and **free zones**.
+  Three ways: a **route file** switches CAST, free zones and known checkpoints at their mileage by itself (type the
+  route book into a spreadsheet like `tools/tsd-route-example.csv`, then `python3 tools/push-tsd.py my-rally.csv
+  --host miata-headunit.local`, or put it in a `tsd` folder on a USB stick); the **keypad** sets CAST as you go
+  (and overrides a route file); or **no CAST**, just for fun - the odometer, the clock and checkpoint times. An
+  **odometer check** (*Odometer / clock* → enter the official mileage at a known spot) calibrates the odometer and
+  is kept for the next rally (Settings → *TSD odometer*). The checkpoints and their deltas are in the session's README.
 - **While it's on**: no spoken directions, rerouting or traffic checks; calls and phone alerts are hidden and
   silent except from your **emergency contacts** (Settings → Driving → Track mode).
 - **The tracks**: every road course and kart track in OpenStreetMap (`maps/build-tracks.py`, made with the maps;

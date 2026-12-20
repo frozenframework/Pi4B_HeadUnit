@@ -342,5 +342,53 @@ body.choosing #speedo { left: 392px; }
 .trkSheetText h2 { margin: 0; font-size: 34px; line-height: 1.05; } .trkSheetText p { font-size: 21px; margin: 0; }
 #trkSheetBtns { margin-top: auto; flex-wrap: wrap; } #trkSheetBtns button { min-height: 56px; font-size: 20px; padding: 6px 18px; }
 #trkPick { flex: 1; height: 100%; min-width: 0; }
+#trkSheetBody:empty { display: none; }
+#trkSheetList { flex: 1; min-width: 0; overflow-y: auto; display: none; flex-direction: column; gap: 6px; }
+#trkSheet.list #trkPick { display: none; } #trkSheet.list #trkSheetList { display: flex; }
+.trkItem { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 2px solid color-mix(in srgb, var(--muted) 25%, transparent); border-radius: 12px; font-size: 21px; min-height: 56px; }
+.trkItem.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+.trkItem b { font-size: 22px; } .trkItem .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trkItem button { min-height: 48px; min-width: 56px; padding: 2px 10px; font-size: 19px; }
+.trkItem .err { color: var(--warn); font-size: 16px; }
+.trkPen { display: grid; grid-template-columns: 1fr 64px 60px 64px; align-items: center; gap: 8px; font-size: 24px; margin-top: 6px; }
+.trkPen button { min-height: 56px; font-size: 30px; padding: 0; }
+.trkPen b { text-align: center; font-size: 36px; }
+.trkBigT { font-size: 64px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+/* rallycross / stage rally / TSD: their own screens in place of the lap timer's three panels */
+.trkPane { display: none; position: absolute; inset: 10px; gap: 10px; z-index: 1; }
+body.trk-stage #trkStage { display: grid; grid-template-columns: 430px 1fr; }
+body.trk-tsd #trkTsd { display: grid; grid-template-columns: 400px 1fr 330px; }
+body.trk-stage #track > .trkLeft, body.trk-stage #track > .trkMid, body.trk-stage #track > .trkRight,
+body.trk-tsd #track > .trkLeft, body.trk-tsd #track > .trkMid, body.trk-tsd #track > .trkRight { visibility: hidden; }
+#stgTime { font-size: 92px; font-weight: 700; line-height: .95; font-variant-numeric: tabular-nums; }
+#stgDelta { font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stgProg { height: 14px; border-radius: 7px; background: color-mix(in srgb, var(--muted) 15%, transparent); overflow: hidden; }
+#stgProgFill { height: 100%; width: 0; background: var(--accent); border-radius: 7px; }
+.stgRight { align-items: center; justify-content: center; text-align: center; }
+#stgNote { font-size: 92px; font-weight: 700; line-height: 1; letter-spacing: .01em; text-transform: uppercase; }
+#stgNote .mod { color: var(--accent); }
+#stgNext { font-size: 40px; font-weight: 700; color: var(--muted); text-transform: uppercase; min-height: 44px; }
+#stgVoice { display: flex; align-items: center; gap: 16px; } #stgVoice.hidden { display: none; }
+#stgRec { width: 120px; height: 120px; border-radius: 50%; border: none; background: var(--accent); color: #fff; padding: 0; touch-action: none; }
+#stgRec svg { width: 56px; height: 56px; } #stgRec.on { background: var(--warn); box-shadow: 0 0 0 10px color-mix(in srgb, var(--warn) 25%, transparent); }
+.stgBtns { margin-top: auto; width: 100%; justify-content: flex-end; } .stgBtns button { min-height: 52px; font-size: 18px; }
+#tsdDelta { font-size: 104px; font-weight: 700; line-height: .95; font-variant-numeric: tabular-nums; }
+#tsdAdvice { font-size: 30px; font-weight: 700; }
+.tsdClock { margin-top: auto; font-size: 22px; } .tsdClock b { font-size: 36px; font-variant-numeric: tabular-nums; }
+#tsdElapsed { font-size: 24px; font-variant-numeric: tabular-nums; }
+.tsdTop { justify-content: space-between; align-items: flex-start; }
+#tsdOdo, #tsdCast { font-size: 64px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; } #tsdCast { color: var(--accent); }
+.tsdCastBox { text-align: right; }
+.tsdBtns { margin-top: auto; flex-wrap: wrap; } .tsdBtns button { flex: 1 1 30%; min-height: 52px; font-size: 18px; padding: 4px 6px; }
+.tsdBtns button.warn { border-color: var(--warn); color: var(--warn); }
+#tsdInfo { display: flex; flex-direction: column; gap: 4px; font-size: 19px; overflow: hidden; } #tsdInfo .lbl { margin-top: 4px; }
+#tsdInfo .rowi { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
+#tsdPad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; } #tsdPad.hidden { display: none; }
+#tsdPad .padVal { grid-column: 1 / -1; font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#tsdPad .padLbl { grid-column: 1 / -1; } #tsdPad button { min-height: 50px; font-size: 24px; padding: 0; }
+#tsdPad button.wide { grid-column: span 2; font-size: 19px; }
+#trkMapBar { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 16px; padding: 12px 18px; max-width: calc(100% - 220px); }
+#trkMapBar b { font-size: 24px; } #trkMapBar button { min-height: 52px; font-size: 19px; padding: 4px 16px; }
+body.trk-pick #track { display: none; }
 body.track #gMeter { z-index: 26; left: auto !important; right: 22px; bottom: auto; top: 22px; transform: scale(.85); transform-origin: top right; box-shadow: none; }
 body.track #callBubble:not(.emergency), body.track #phoneTurn, body.track #nowPlaying, body.track #contactsChip, body.track #undoBar { display: none !important; }

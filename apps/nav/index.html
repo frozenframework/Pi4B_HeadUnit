@@ -207,12 +207,59 @@
       <button id="trkPit" class="ghost" data-log="track_pit" data-i18n="trk.pit">Pit / pause</button>
       <button id="trkEnd" class="ghost warn" data-log="track_end" data-i18n="trk.end">End session</button></div>
   </div>
+  <!-- stage rally: the run (time, delta, progress, splits) and the pace notes -->
+  <div id="trkStage" class="trkPane">
+    <div class="panel stgLeft">
+      <div class="row"><span id="stgLabel" class="lbl"></span><span id="stgChip" class="chip"></span></div>
+      <div id="stgTime">0.0</div>
+      <div class="row trkRow"><span id="stgDeltaLbl" class="lbl" data-i18n="trk.live_delta">Live delta vs best</span><span id="stgDelta">–</span></div>
+      <div class="stgProg"><div id="stgProgFill"></div></div>
+      <div class="row trkRow small"><span id="stgDist"></span><span id="stgToGo" class="muted"></span></div>
+      <div id="stgSplits"></div>
+    </div>
+    <div class="panel stgRight">
+      <div id="stgNoteLbl" class="lbl"></div>
+      <div id="stgNote"></div>
+      <div id="stgNext"></div>
+      <div id="stgVoice" class="hidden"><button id="stgRec" data-log="stage_voice_note"></button><span id="stgRecTxt" class="muted" data-i18n="trk.rec_hold">Hold to record a note here</span></div>
+      <div class="row stgBtns"><button id="stgRecceDone" class="primary hidden" data-log="stage_recce_done" data-i18n="trk.recce_finish">Finish recce</button>
+        <button id="stgList" class="ghost" data-log="stage_list" data-i18n="trk.stages">Stages</button>
+        <button id="stgEnd" class="ghost warn" data-log="track_end" data-i18n="trk.end">End session</button></div>
+    </div>
+  </div>
+  <!-- TSD rally: on time or not, the odometer and CAST, the navigator's keypad -->
+  <div id="trkTsd" class="trkPane">
+    <div class="panel tsdLeft">
+      <div id="tsdLabel" class="lbl"></div>
+      <div id="tsdDeltaLbl" class="lbl" data-i18n="trk.tsd_vs_ideal">vs ideal time</div>
+      <div id="tsdDelta">–</div>
+      <div id="tsdAdvice"></div>
+      <div class="row trkRow tsdClock"><span data-i18n="trk.tsd_clock">Rally clock</span><b id="tsdClock">–</b></div>
+      <div class="row trkRow small"><span data-i18n="trk.tsd_elapsed">Elapsed</span><b id="tsdElapsed">–</b></div>
+    </div>
+    <div class="panel tsdMid">
+      <div class="row tsdTop"><div><div class="lbl" data-i18n="trk.tsd_odo">Odometer</div><div id="tsdOdo">0.00</div></div>
+        <div class="tsdCastBox"><div class="lbl" data-i18n="trk.tsd_cast">CAST</div><div id="tsdCast">–</div></div></div>
+      <div class="row trkRow small"><span><span data-i18n="trk.now">Now</span> <b id="tsdSpeed">–</b></span><span><span data-i18n="trk.tsd_avg">Average</span> <b id="tsdAvg">–</b></span><span id="tsdFree" class="chip hidden" data-i18n="trk.tsd_free_on">Free zone</span></div>
+      <div class="row tsdBtns"><button id="tsdGo" class="primary" data-log="tsd_go" data-i18n="trk.tsd_go">Start</button>
+        <button id="tsdCp" class="ghost" data-log="tsd_checkpoint" data-i18n="trk.tsd_cp">Checkpoint</button>
+        <button id="tsdFreeBtn" class="ghost" data-log="tsd_free" data-i18n="trk.tsd_free">Free zone</button>
+        <button id="tsdCastBtn" class="primary" data-log="tsd_cast" data-i18n="trk.tsd_new_cast">New CAST</button>
+        <button id="tsdAdjust" class="ghost" data-log="tsd_adjust" data-i18n="trk.tsd_adjust">Odometer / clock</button>
+        <button id="tsdEnd" class="ghost warn" data-log="track_end" data-i18n="trk.end">End session</button></div>
+    </div>
+    <div class="panel tsdRight"><div id="tsdInfo"></div><div id="tsdPad" class="hidden"></div></div>
+  </div>
   <div id="trkFlash" class="panel hidden"><div id="trkFlashLbl" class="lbl"></div><div id="trkFlashTime"></div><div id="trkFlashVs"></div></div>
   <div id="trkSheet" class="panel hidden">
-    <div class="trkSheetText"><h2 id="trkSheetTitle"></h2><p id="trkSheetText"></p><div id="trkSheetBtns" class="row"></div></div>
+    <div class="trkSheetText"><h2 id="trkSheetTitle"></h2><p id="trkSheetText"></p><div id="trkSheetBody"></div><div id="trkSheetBtns" class="row"></div></div>
     <svg id="trkPick" viewBox="0 0 760 340"></svg>
+    <div id="trkSheetList"></div>
   </div>
 </section>
+<!-- stage rally: a new stage from the map (tap its start, then its finish) -->
+<div id="trkMapBar" class="panel hidden"><div><div id="trkMapBarLbl" class="lbl" data-i18n="trk.new_stage">New stage</div><b id="trkMapBarText"></b></div>
+  <div id="trkMapBarBtns" class="row"></div></div>
 <section id="appLayer" class="hidden"></section>
 
 <div id="nomaps" class="panel hidden">

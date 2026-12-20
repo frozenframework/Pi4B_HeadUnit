@@ -1,0 +1,21 @@
+# A TSD rally route for the head unit (Settings > Driving > Track mode > TSD rally).
+# Type the route book's speed changes in a spreadsheet, save as CSV, then on the Mac:
+#     python3 tools/push-tsd.py my-rally.csv --host miata-headunit.local
+# (or copy it into a folder named tsd on a USB stick and plug it in).
+#
+# One row per instruction that changes the timing, in mileage order. First column: miles (or write km
+# in the header for kilometres and km/h). Actions:
+#   cast        the new average speed to hold from this mileage
+#   free        a free zone starts here (the timing waits)
+#   resume      the free zone ends here
+#   checkpoint  a known checkpoint (most are hidden: mark those with the Checkpoint button or by voice)
+#   note        a reminder, shown and spoken at this mileage
+miles,action,value,note
+0.00,cast,30,Start - out of the parking lot
+1.85,cast,42,Onto FM 1097
+6.40,cast,36,
+9.75,free,,Gas stop
+10.30,resume,,
+12.40,checkpoint,,CP1
+13.10,note,,Railroad crossing ahead
+14.00,cast,45,

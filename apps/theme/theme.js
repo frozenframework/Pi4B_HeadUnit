@@ -135,6 +135,16 @@ async function trackRow(choice) {
   };
   const go = (mode) => window.parent.postMessage({ type: 'hu-track-start', mode }, location.origin);
   $('trackGo').onclick = () => go('circuit'); $('trackGoAx').onclick = () => go('autocross');
+  $('trackGoRx').onclick = () => go('rallycross'); $('trackGoStage').onclick = () => go('stage'); $('trackGoTsd').onclick = () => go('tsd');
+  // stage rally's pace notes, RallyCross's cone penalty, the TSD odometer's calibration (set by an odometer check on the screen)
+  choice('paceNotes', 'paceNotes', [{ value: 'both', label: t('set.pace_both') }, { value: 'auto', label: t('set.pace_auto') },
+                                    { value: 'mine', label: t('set.pace_mine') }, { value: 'off', label: t('common.off') }], 'both');
+  choice('paceLead', 'paceLead', [3, 4, 5, 6].map(v => ({ value: v, label: t(v === 3 ? 'set.pace_late' : v === 4 ? 'set.pace_normal' : v === 5 ? 'set.pace_early' : 'set.pace_earliest', { s: v }) })), 4);
+  choice('rxCone', 'rxCone', [1, 2, 3, 5].map(v => ({ value: v, label: t('set.rx_cone_s', { s: v }) })), 2);
+  const f = +(S.tsdFactor || 1);
+  $('tsdFactorSub').textContent = t(f === 1 ? 'set.tsd_factor_none' : 'set.tsd_factor_sub', { f: f.toFixed(4) });
+  $('tsdFactor').textContent = t('set.tsd_factor_reset'); $('tsdFactor').disabled = f === 1;
+  $('tsdFactor').onclick = async () => { S = await saveSettings({ tsdFactor: 1 }); logEvent('setting', { k: 'tsdFactor', v: 1 }); switches(); };
 }
 
 // ---- Sound: a Bluetooth speaker for everything the head unit plays (bin/hu_btspeaker.py)

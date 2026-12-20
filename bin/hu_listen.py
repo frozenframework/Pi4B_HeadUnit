@@ -5,7 +5,8 @@ Voice commands (the mic button on the map): tap, say what you want, the map does
   "Avoid tolls" / "avoid highways" / "stop avoiding highways" / "find another way"
   "Switch to scenic" / "less stops" / "fastest route" / "reroute" / "cancel the route" / "undo"
   "How long until I get there?" / "How far is it?" / "What's my next turn?" / "What road is this?"
-  "Track mode" / "Autocross" / "End track mode" / "Finish" (an autocross run's finish, while crossing it)
+  "Track mode" / "Autocross" / "Rallycross" / "Stage rally" / "Road rally" (TSD) / "End track mode" / "Finish" (an
+  autocross run's finish, while crossing it) / "Checkpoint" (TSD: marks one)
 
 Listening: only while the button is lit (no wake word, nothing in the background), from the microphone
 Settings > Sound picked (the same one CarPlay / Android Auto use), for at most LISTEN_MAX_S seconds; it
@@ -64,9 +65,14 @@ def parse(text):
     words = set(s.split())
     if _has(s, "never mind", "nevermind", "forget it", "cancel that", "nothing"): return {"do": "none"}
     # track mode (apps/nav/track.js)
-    if _has(s, "(end|stop|exit|quit|leave|close) (the )?(track mode|track session|session|autocross|lap timer)"): return {"do": "track", "on": False}
+    if _has(s, "(end|stop|exit|quit|leave|close) (the )?(track mode|track session|session|autocross|rallycross|rally cross|rally|stage rally|road rally|lap timer)"):
+        return {"do": "track", "on": False}
+    if _has(s, "(mark )?(a |the )?checkpoint", "check point"): return {"do": "track", "what": "checkpoint"}
     if s in ("finish", "finished", "finish line", "finish here", "mark the finish", "mark finish", "that is the finish", "thats the finish"):
         return {"do": "track", "what": "finish"}
+    if _has(s, "rallycross", "rally cross"): return {"do": "track", "on": True, "what": "rallycross"}
+    if _has(s, "stage rally", "rally stage", "stage mode", "pace notes"): return {"do": "track", "on": True, "what": "stage"}
+    if _has(s, "road rally", "tsd( rally)?", "t s d( rally)?", "time speed distance", "rally mode"): return {"do": "track", "on": True, "what": "tsd"}
     if _has(s, "autocross", "auto cross"): return {"do": "track", "on": True, "what": "autocross"}
     if _has(s, "track mode", "lap timer", "track day", "start (a |the )?session", "time my laps"): return {"do": "track", "on": True, "what": "circuit"}
     if _has(s, "undo", "put it back", "go back to the (old|last|previous|other) (route|way)", "(old|previous) route"): return {"do": "undo"}
@@ -112,6 +118,8 @@ PHRASES = [
     "never mind", "cancel that",
     "track mode", "start track mode", "lap timer", "autocross", "start autocross", "end track mode", "end the session", "stop track mode",
     "finish", "mark the finish",
+    "rallycross", "start rallycross", "stage rally", "start stage rally", "road rally", "tsd rally", "time speed distance",
+    "end rallycross", "end the rally", "checkpoint", "mark checkpoint",
     "how long until i get there", "how much longer", "how long is left", "what time will i get there", "when will i arrive",
     "what's my arrival time", "how far is it", "how far to go", "how many miles left", "what's my next turn", "where do i turn",
     "how far to the next turn", "what's next", "what road is this", "what street is this", "what road am i on", "where am i",

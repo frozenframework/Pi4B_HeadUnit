@@ -95,7 +95,8 @@ DEFAULT_SETTINGS = {"theme": C("DEFAULT_THEME", "neon-overdrive"), "units": "imp
                     "btLowDelay": True, "mic": "auto", "traffic": True, "gMeter": C("G_METER", "0") == "1",
                     "focusMode": C("FOCUS_MODE", "1") == "1",
                     "trackOffer": C("TRACK_MODE", "0") == "1", "trackApp": "other", "trackCallouts": "splits", "trackUpload": True,
-                    "trackEmergency": [], "uploadHotspot": C("DIAG_UPLOAD_METERED", "0") == "1"}
+                    "trackEmergency": [], "uploadHotspot": C("DIAG_UPLOAD_METERED", "0") == "1",
+                    "paceNotes": "both", "paceLead": 4, "rxCone": 2, "tsdFactor": 1}
 
 def read_json(p, default):
     try:
@@ -823,6 +824,8 @@ async def track_api(request):
         out = {"available": C("TRACK_MODE", "0") == "1", "on": TRACK["on"], "session": TRACK["session"], "apps": {k: {"name": v[0], "file": v[1], "confirmed": v[2]} for k, v in hu_track.APPS.items()},
                "tracks": len(await loop.run_in_executor(None, TRACKS.db))}
         q = request.query
+        if q.get("stages"): out["stages"] = await loop.run_in_executor(None, TRACKS.stages)
+        if q.get("tsd"): out["tsd"] = await loop.run_in_executor(None, TRACKS.tsd_routes, [str(d / "tsd") for d in tsd_usb_dirs()])
         if q.get("lon") and q.get("lat"):
             try: out["near"] = await loop.run_in_executor(None, TRACKS.near, float(q["lon"]), float(q["lat"]))
             except ValueError: out["near"] = None
@@ -836,7 +839,8 @@ async def track_api(request):
         if op == "start":
             pid = str(b.get("place") or "")
             if not hu_track.ID_RE.match(pid): return web.json_response({"ok": False, "error": "place"}, status=400)
-            sid = await loop.run_in_executor(None, TRACKS.new_session, pid, str(b.get("name") or "")[:80], "autocross" if b.get("mode") == "autocross" else "circuit")
+            mode = b.get("mode") if b.get("mode") in hu_track.MODES else "circuit"
+            sid = await loop.run_in_executor(None, TRACKS.new_session, pid, str(b.get("name") or "")[:80], mode)
             TRACK["session"] = sid; usage("track_session", op="start", mode=b.get("mode"), kind=b.get("kind"))      # (no place or position)
             return web.json_response({"ok": True, "session": sid})
         if op == "samples":
@@ -851,12 +855,111 @@ async def track_api(request):
             return web.json_response({"ok": True, "export": path.name})
         if op == "place":
             pid = str(b.get("id") or "")
-            data = {k: b[k] for k in ("name", "kind", "mode", "start", "finish", "splits", "user", "best", "bestLap", "clear_best") if k in b}
+            data = {k: b[k] for k in ("name", "kind", "mode", "start", "finish", "splits", "user", "best", "bestLap", "clear_best", "lastTime", "runs") if k in b}
             p = await loop.run_in_executor(None, TRACKS.save_place, pid, data)
-            return web.json_response({"ok": True, "place": {k: v for k, v in p.items() if k != "bestLap"}})
+            return web.json_response({"ok": True, "place": {k: v for k, v in p.items() if k not in ("bestLap", "line")}})
+        if op in ("stage_new", "recce_done", "stage_note", "stage_delete", "stage_rename", "voice_set", "clip_start", "clip_stop", "clip_play", "clip_delete"):
+            return web.json_response(await stage_op(op, b))
     except (ValueError, OSError) as e:
         return web.json_response({"ok": False, "error": str(e)[:160]}, status=400)
     return web.json_response({"ok": False, "error": "op"}, status=400)
+
+# ---------------------------------------------------------------- stage rally: stages, pace notes, your voice notes
+import hu_pacenotes
+CLIPS = hu_track.ClipRecorder(record_cmd=C("CLIP_RECORD_CMD", "").split() or None)
+_clip = {"stage": None, "cid": None}
+
+def tsd_usb_dirs():
+    """USB sticks with a tsd/ folder (TSD route files from the Mac)."""
+    try: return [d for d in MEDIA_ROOT.iterdir() if (d / "tsd").is_dir()]
+    except OSError: return []
+
+def _stage(pid):
+    st = TRACKS.places().get(str(pid))
+    if not st or st.get("kind") != "stage": raise ValueError("no such stage")
+    return st
+
+async def stage_op(op, b):
+    """Stage rally's changes (POST /api/track): a stage from the map or a recce, a note's grade, your voice notes."""
+    loop = asyncio.get_running_loop(); pid = str(b.get("id") or "")
+    def line_of(x):
+        l = [[float(p[0]), float(p[1])] for p in (x or []) if isinstance(p, (list, tuple)) and len(p) >= 2][:20000]
+        if len(l) < 2: raise ValueError("no line")
+        return l
+    if op == "stage_new":                                   # from the map: the road between the tapped start and finish
+        line = line_of(b.get("line"))
+        notes = await loop.run_in_executor(None, hu_pacenotes.notes, line)
+        pid = await loop.run_in_executor(None, TRACKS.new_stage, str(b.get("name") or "")[:60], line, notes, "map")
+        usage("stage", op="new", how="map", notes=len(notes), km=round(hu_pacenotes.length_m(line) / 1000, 1))
+        return {"ok": True, "id": pid, "place": TRACKS.place(pid)}
+    if op == "recce_done":                                  # the recce's own line: better notes; voice notes stay where they were said
+        line = line_of(b.get("line"))
+        notes = await loop.run_in_executor(None, lambda: hu_pacenotes.notes(line, smooth_m=15))
+        if pid and pid in TRACKS.places():
+            st = _stage(pid)
+            voice = [{**v, "at": hu_pacenotes.along(line, [v["lon"], v["lat"]])} if v.get("lon") is not None else v for v in st.get("voice") or []]
+            await loop.run_in_executor(None, TRACKS.save_place, pid, {"line": [[round(p[0], 6), round(p[1], 6)] for p in line], "notes": notes, "voice": voice,
+                                                                     "length_m": round(hu_pacenotes.length_m(line))})
+            with TRACKS.lock:
+                pl = TRACKS.places(); pl[pid]["from"] = "recce"; TRACKS._save_places(pl)
+        else:
+            pid = await loop.run_in_executor(None, TRACKS.new_stage, str(b.get("name") or "")[:60], line, notes, "recce")
+            if b.get("voice"):                              # (voice notes said during a recce of a new stage: their files move to it)
+                voice = []
+                for v in b["voice"]:
+                    if not isinstance(v, dict) or v.get("lon") is None: continue
+                    try: src, dst = TRACKS.clip_path("new", v.get("cid")), TRACKS.clip_path(pid, v.get("cid"))
+                    except ValueError: continue
+                    if not src.is_file(): continue
+                    dst.parent.mkdir(parents=True, exist_ok=True); os.replace(src, dst)
+                    voice.append({"cid": v["cid"], "ms": int(v.get("ms") or 0), "replace": False, "lon": float(v["lon"]), "lat": float(v["lat"]),
+                                  "at": hu_pacenotes.along(line, [float(v["lon"]), float(v["lat"])])})
+                await loop.run_in_executor(None, TRACKS.save_place, pid, {"voice": voice})
+        usage("stage", op="recce", notes=len(notes))
+        return {"ok": True, "id": pid, "place": TRACKS.place(pid)}
+    st = _stage(pid) if op not in ("clip_start", "clip_stop") else None
+    if op == "stage_delete":
+        await loop.run_in_executor(None, TRACKS.delete_stage, pid); usage("stage", op="delete"); return {"ok": True}
+    if op == "stage_rename":
+        await loop.run_in_executor(None, TRACKS.save_place, pid, {"name": str(b.get("name") or "")[:60] or st.get("name")}); return {"ok": True}
+    if op == "stage_note":                                  # the notes list: a grade up / down, or a note taken out
+        notes = list(st.get("notes") or []); i = int(b.get("i", -1))
+        if not 0 <= i < len(notes): raise ValueError("no such note")
+        if b.get("delete"): notes.pop(i)
+        else: notes[i] = hu_pacenotes.regrade(notes[i], b.get("grade", notes[i].get("grade", 3)))
+        await loop.run_in_executor(None, TRACKS.save_place, pid, {"notes": notes}); return {"ok": True, "notes": notes}
+    if op == "voice_set":                                   # a voice note adds to the auto note there, or replaces it
+        voice = [{**v, "replace": bool(b.get("replace"))} if v.get("cid") == b.get("cid") else v for v in st.get("voice") or []]
+        await loop.run_in_executor(None, TRACKS.save_place, pid, {"voice": voice}); return {"ok": True, "voice": voice}
+    if op == "clip_start":                                  # hold the button on a recce: record from the microphone
+        try: mic = await loop.run_in_executor(None, listen_mic)
+        except Exception: mic = ""
+        if mic is None: return {"ok": False, "error": "no_mic"}
+        cid = f"c{int(time.time() * 1000) % 10 ** 12}"
+        try: await loop.run_in_executor(None, CLIPS.start, TRACKS.clip_path(pid or "new", cid), mic or None)
+        except FileNotFoundError: return {"ok": False, "error": "mic"}
+        _clip.update(stage=pid or "new", cid=cid); return {"ok": True, "cid": cid}
+    if op == "clip_stop":                                   # let go: kept (where it was said) if it's long enough
+        got = await loop.run_in_executor(None, CLIPS.stop, True)
+        cid, where = _clip["cid"], _clip["stage"]; _clip.update(stage=None, cid=None)
+        if not got or not cid: return {"ok": False, "error": "short"}
+        note = {"cid": cid, "ms": got["ms"], "at": float(b.get("at") or 0), "replace": False,
+                **({"lon": round(float(b["lon"]), 7), "lat": round(float(b["lat"]), 7)} if b.get("lon") is not None else {})}
+        if where != "new":
+            st = _stage(where); await loop.run_in_executor(None, TRACKS.save_place, where, {"voice": (st.get("voice") or []) + [note]})
+        usage("stage", op="voice_note", ms=got["ms"])        # (not what was said: the recording stays on the head unit)
+        return {"ok": True, "note": note, "stage": where}
+    if op == "clip_play":
+        f = TRACKS.clip_path(pid, b.get("cid"))
+        if not f.is_file(): raise ValueError("no such clip")
+        data = await loop.run_in_executor(None, f.read_bytes)
+        p = await asyncio.create_subprocess_exec(*voices.play_cmd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+        asyncio.create_task(p.communicate(data)); return {"ok": True}
+    if op == "clip_delete":
+        TRACKS.clip_path(pid, b.get("cid")).unlink(missing_ok=True)
+        voice = [v for v in st.get("voice") or [] if v.get("cid") != b.get("cid")]
+        await loop.run_in_executor(None, TRACKS.save_place, pid, {"voice": voice}); return {"ok": True, "voice": voice}
+    raise ValueError("op")
 
 async def diag_watch():
     """By itself, once per start: a bundle when the map wasn't on screen 3 minutes after the bridge
@@ -1525,7 +1628,7 @@ async def say_prepare(request):
     """{items: [{key, text, vars}]}: the next turns' prompts, spoken ahead of time into the cache (bin/hu_voice.py),
     so each starts the moment it's due."""
     body = await request.json(); s = settings()
-    if not s.get("voice", True): return web.json_response({"ok": False})
+    if not s.get("voice", True) and not body.get("answer"): return web.json_response({"ok": False})   # (answer: stage rally's pace notes)
     lang = s.get("language", "en")
     n = voices.prepare(s.get("voicePack", "standard"), body.get("items") or [], lang, voice_for(lang))
     return web.json_response({"ok": True, "queued": n})

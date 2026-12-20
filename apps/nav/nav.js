@@ -1302,8 +1302,27 @@ function startSim() {
 }
 
 // ------------------------------------------------------------------ destination by long-press
+// stage rally: the stage being made, on the map (its line, and the start / finish dots)
+function stageLine(line, pts = []) {
+  const map = state.map; if (!map) return;
+  const data = { type: 'FeatureCollection', features: [
+    ...(line?.length > 1 ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: line }, properties: {} }] : []),
+    ...pts.map((p, i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: p }, properties: { end: i ? 1 : 0 } }))] };
+  if (!map.getSource('hu-stage')) {
+    map.addSource('hu-stage', { type: 'geojson', data });
+    map.addLayer({ id: 'hu-stage-line', type: 'line', source: 'hu-stage', filter: ['==', ['geometry-type'], 'LineString'],
+      layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ff6b1a', 'line-width': 7 } });
+    map.addLayer({ id: 'hu-stage-pts', type: 'circle', source: 'hu-stage', filter: ['==', ['geometry-type'], 'Point'],
+      paint: { 'circle-radius': 11, 'circle-color': ['case', ['==', ['get', 'end'], 1], '#d7263d', '#1c9a48'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
+  } else map.getSource('hu-stage').setData(data);
+  if (line?.length > 1) {
+    let w = 180, s = 90, e = -180, n = -90; for (const p of line) { w = Math.min(w, p[0]); e = Math.max(e, p[0]); s = Math.min(s, p[1]); n = Math.max(n, p[1]); }
+    state.follow = false; map.fitBounds([[w, s], [e, n]], { padding: { top: 110, bottom: 40, left: 140, right: 60 }, bearing: 0, pitch: 0, duration: 600 });
+  }
+}
 function setupLongPress() {
   const map = state.map; let timer = null, startPt = null;
+  map.on('click', (e) => { const f = state.mapTapHook; if (f) f([e.lngLat.lng, e.lngLat.lat]); });   // (stage rally: picking a stage's ends)
   map.on('touchstart', (e) => { if (e.originalEvent.touches.length !== 1) return; startPt = e.point; timer = setTimeout(() => pick(e.lngLat), 650); });
   map.on('touchmove', (e) => { if (startPt && Math.hypot(e.point.x - startPt.x, e.point.y - startPt.y) > 12) clearTimeout(timer); });
   map.on('touchend', () => clearTimeout(timer));
@@ -1319,7 +1338,7 @@ function setupLongPress() {
   }
 }
 function pick(lngLat) {
-  if (focusBlocked('pin')) return;
+  if (state.mapTapHook || focusBlocked('pin')) return;          // (picking a stage's ends: the tap is the stage's)
   const gas = state.map.getLayer('hu-fuel') && state.map.queryRenderedFeatures(state.map.project(lngLat), { layers: ['hu-fuel'] })[0];
   if (gas) { showFuel({ ...gas.properties, lon: gas.geometry.coordinates[0], lat: gas.geometry.coordinates[1] }); return; }
   const feats = state.map.queryRenderedFeatures(state.map.project(lngLat), { layers: ['pois', 'roads_labels_major', 'roads_labels_minor'].filter(l => state.map.getLayer(l)) });
@@ -1806,7 +1825,10 @@ const PALETTE_ICON = '<svg class="icon" viewBox="0 0 24 24"><path d="M12 3a9 9 0
 window.addEventListener('message', (e) => {
   if (e.origin !== location.origin) return;
   if (e.data?.type === 'hu-close-settings') showMap();
-  if (e.data?.type === 'hu-track-start') { showMap(); track?.start(e.data.mode === 'autocross' ? 'autocross' : 'circuit', null, 'settings'); }   // (Settings > Track mode)
+  if (e.data?.type === 'hu-track-start') {                                // (Settings > Track mode)
+    const modes = ['circuit', 'autocross', 'rallycross', 'stage', 'tsd'];
+    showMap(); track?.start(modes.includes(e.data.mode) ? e.data.mode : 'circuit', null, 'settings');
+  }
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && currentApp !== 'map') showMap(); });
 
@@ -2000,7 +2022,12 @@ async function main() {
   setupPhone();
   if (!PREVIEW && !SIM) track = setupTrack({ $, api, t, toast, logEvent, state,
     say: (text) => api('/api/say', { json: { text, key: 'answer', answer: true } }).catch(() => {}),   // (lap times: said with directions off too)
-    onStart: () => { if (state.route) endRoute(false); closeSheets(); } });
+    onStart: () => { if (state.route) endRoute(false); closeSheets(); },
+    // stage rally, a new stage from the map: the next tap on the map (null: stop listening), a line drawn on it
+    mapTap: (fn) => { state.mapTapHook = fn; },
+    showLine: (line, pts) => stageLine(line, pts),
+    follow: (on) => { state.follow = on; if (on && state.pos) state.map.jumpTo({ center: state.pos }); } });
+  window.huTrack = track;                              // (for the bench and the tests)
   gmShow();                                            // (the g-meter is on the map from the start, fix or not)
   startGps();
   onHudiy('onActivatedChanged', () => { if (window.hudiy?.activated) state.map?.resize(); });

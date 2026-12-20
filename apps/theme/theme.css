@@ -183,3 +183,8 @@ main { overscroll-behavior: contain; padding-bottom: 28px; scroll-padding-bottom
 #wpKbd button.wide { flex: 1.8; font-size: 18px; }
 #wpKbd button.wider { flex: 5; font-size: 18px; }
 #wpKbd button.on { border-color: var(--accent); color: var(--accent); }
+
+/* Settings > Driving > Track mode: the five ways to start it */
+.trackStart { border-bottom: none; min-height: 64px; }
+.trackModes { flex-wrap: wrap; gap: 10px; padding: 0 0 14px; border-bottom: 1px solid color-mix(in srgb, var(--muted) 25%, transparent); }
+.trackModes button { flex: 1 1 0; min-width: 150px; }

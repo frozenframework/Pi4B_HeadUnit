@@ -109,7 +109,7 @@ export function suggestSplits(samples, n = 3) {
 export function fmtTime(t, dp = 2) {
   if (t == null || !isFinite(t)) return '–';
   const m = Math.floor(t / 60), s = t - 60 * m;
-  return m ? `${m}:${s.toFixed(dp).padStart(3 + dp, '0')}` : s.toFixed(dp);
+  return m ? `${m}:${s.toFixed(dp).padStart(dp ? 3 + dp : 2, '0')}` : s.toFixed(dp);
 }
 export const fmtDelta = (d, dp = 2) => d == null || !isFinite(d) ? '' : (d < 0 ? '−' : '+') + Math.abs(d).toFixed(dp);
 
@@ -220,10 +220,11 @@ export class Timer {
   finishFromTap(lonlat) {
     const L = this.pending; if (!L) return null;
     let best = null;
-    L.samples.forEach((s, i) => { const d = dist([s.lon, s.lat], lonlat); if (i > 0 && i < L.samples.length - 1 && (!best || d < best.d)) best = { d, i }; });
+    // (the nearest point where the car was moving: a tap near where it stopped would put the line where it never crossed)
+    L.samples.forEach((s, i) => { const d = dist([s.lon, s.lat], lonlat); if (i > 0 && i < L.samples.length - 1 && (s.v || 0) >= GATE_V && (!best || d < best.d)) best = { d, i }; });
     if (!best) return null;
-    const s = L.samples, i = best.i;
-    return this._finishOn(gateAcross([s[i].lon, s[i].lat], heading([s[i - 1].lon, s[i - 1].lat], [s[i + 1].lon, s[i + 1].lat])));
+    const s = L.samples, i = best.i, a = s[i - 1], b = s[i];               // (the line midway along that step: crossed for sure)
+    return this._finishOn(gateAcross([(a.lon + b.lon) / 2, (a.lat + b.lat) / 2], heading([a.lon, a.lat], [b.lon, b.lat])));
   }
   // ... or where the car is as the driver marks it (crossing the finish lights)
   finishHere(f) {
@@ -248,4 +249,131 @@ export class Timer {
     }
     return null;
   }
+}
+
+// ---------------------------------------------------------------- stage rally: where along the stage, and the pace notes
+// PathTrack: the distance along a stage's line (metres from its start) for a position - the nearest point of the
+// line, searched near the last answer first (a stage can pass close to itself).
+export class PathTrack {
+  constructor(line) {
+    this.line = (line || []).filter(p => p && p.length >= 2);
+    this.P = this.line.length ? local(this.line[0]) : null;
+    this.xy = this.line.map(p => this.P(p)); this.cum = [0];
+    for (let i = 1; i < this.xy.length; i++) this.cum.push(this.cum[i - 1] + Math.hypot(this.xy[i][0] - this.xy[i - 1][0], this.xy[i][1] - this.xy[i - 1][1]));
+    this.hint = 0;
+  }
+  get length() { return this.cum[this.cum.length - 1] || 0; }
+  get ok() { return this.line.length > 1; }
+  reset() { this.hint = 0; }
+  // -> { s (m along), d (m off the line) } or null
+  at(lon, lat) {
+    if (!this.ok) return null;
+    const p = this.P([lon, lat]);
+    const near = (lo, hi) => {
+      let best = null;
+      for (let i = Math.max(0, lo); i < Math.min(this.xy.length - 1, hi); i++) {
+        const a = this.xy[i], b = this.xy[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy;
+        const k = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)) : 0;
+        const d = Math.hypot(a[0] + k * dx - p[0], a[1] + k * dy - p[1]);
+        if (!best || d < best.d) best = { d, i, k };
+      }
+      return best;
+    };
+    let m = near(this.hint - 10, this.hint + 60);
+    if (!m || m.d > 50) m = near(0, this.xy.length);
+    if (!m) return null;
+    this.hint = m.i;
+    return { s: this.cum[m.i] + (this.cum[m.i + 1] - this.cum[m.i]) * m.k, d: m.d };
+  }
+  // the point `s` metres along, and the heading there
+  point(s) {
+    if (!this.ok) return null;
+    let i = this.cum.findIndex(c => c >= s); if (i < 0) i = this.cum.length - 1; if (i === 0) i = 1;
+    const a = this.line[i - 1], b = this.line[i], L = this.cum[i] - this.cum[i - 1], k = L ? Math.max(0, Math.min(1, (s - this.cum[i - 1]) / L)) : 0;
+    return { p: [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], hdg: heading(a, b) };
+  }
+}
+// the gates of a stage from its line: start, finish, and split points evenly along it (n of them)
+export function stageGates(line, n = 3) {
+  const P = new PathTrack(line); if (!P.ok || P.length < 100) return null;
+  const g = (s) => { const q = P.point(s); return gateAcross(q.p, q.hdg); };
+  return { start: g(Math.min(5, P.length * 0.01)), finish: g(P.length - Math.min(5, P.length * 0.01)),
+           splits: Array.from({ length: n }, (_, k) => g(P.length * (k + 1) / (n + 1))), length: P.length };
+}
+// Pacer: which pace notes are due. Each note { at (m along), text, clip?, voice?, replace? } is called once, `lead`
+// seconds ahead at the car's speed (never closer than MIN_CALL m: slow, it would come too late to use).
+// which: both | auto | mine | off. A voice note set to replace takes the place of the auto note within 20 m of it.
+export const MIN_CALL = 50;
+export function paceList(auto, voice, which = 'both') {
+  if (which === 'off') return [];
+  const v = which === 'auto' ? [] : (voice || []).map(x => ({ ...x, voice: true }));
+  let a = which === 'mine' ? [] : (auto || []).map(x => ({ ...x }));
+  for (const x of v) if (x.replace) a = a.filter(n => Math.abs(n.at - x.at) > 20);
+  return [...a, ...v].sort((p, q) => p.at - q.at || (p.voice ? 1 : 0) - (q.voice ? 1 : 0));
+}
+export class Pacer {
+  constructor(list, lead = 4) { this.list = list || []; this.lead = lead; this.i = 0; }
+  reset() { this.i = 0; }
+  // s: metres along the stage now; v: m/s -> the notes to call now (in order)
+  due(s, v) {
+    const out = [], ahead = Math.max(MIN_CALL, (v || 0) * this.lead);
+    while (this.i < this.list.length && this.list[this.i].at < s - 15) this.i++;           // (already past: not called late)
+    while (this.i < this.list.length && this.list[this.i].at - s <= ahead) out.push(this.list[this.i++]);
+    return out;
+  }
+  next(k = 2) { return this.list.slice(this.i, this.i + k); }
+}
+
+// ---------------------------------------------------------------- TSD rally (time-speed-distance)
+// The odometer is the GPS distance driven since the start (only while moving, so standing still doesn't add
+// jitter), times a calibration factor (an odometer check: official / measured). The ideal time grows with the
+// distance at the current CAST (set average speed); in a free zone, or with no CAST, the timing waits (ideal
+// time keeps pace with the clock). Delta = actual time - ideal time: + = late (drive faster), - = early.
+// The route (optional): rows { at (m, official), cast (m/s) | free: true | free: false | cp: name | note } - CAST
+// changes, free zones and checkpoints switch by themselves at their mileage. The keypad can override any time.
+export const TSD_MOVING = 1.0;
+export class Tsd {
+  constructor(o = {}) {
+    this.factor = o.factor || 1; this.rows = (o.rows || []).slice().sort((a, b) => a.at - b.at);
+    this.cast = o.cast || 0; this.free = false; this.raw = 0; this.adj = 0; this.t0 = null; this.tLast = null; this.ideal = 0;
+    this.last = null; this.next = 0; this.marks = []; this.noCast = !!o.noCast;
+    this._apply(0);
+  }
+  get started() { return this.t0 != null; }
+  odo() { return this.raw * this.factor + this.adj; }                              // (metres, official)
+  elapsed(t) { return this.t0 == null ? 0 : (t ?? this.tLast) - this.t0; }
+  delta(t) { return this.t0 == null || this.noCast || !this.cast ? null : this.elapsed(t) - this.ideal; }
+  go(t) { this.t0 = t; this.tLast = t; this.ideal = 0; this.raw = 0; this.adj = 0; this.next = 0; this.marks = []; this._apply(0); }
+  _apply(odo) {                                                                    // the route's rows up to here
+    const ev = [];
+    while (this.next < this.rows.length && this.rows[this.next].at <= odo + 0.5) {
+      const r = this.rows[this.next++];
+      if (r.cast != null) { this.cast = r.cast; ev.push({ type: 'cast', cast: r.cast, row: r }); }
+      if (r.free === true) { this.free = true; ev.push({ type: 'free', on: true, row: r }); }
+      if (r.free === false) { this.free = false; ev.push({ type: 'free', on: false, row: r }); }
+      if (r.cp) ev.push({ type: 'cp_due', name: r.cp, row: r });
+      if (r.note) ev.push({ type: 'note', text: r.note, row: r });
+    }
+    return ev;
+  }
+  // one fix { t, lon, lat, v } -> [events]
+  fix(f) {
+    const g = this.last; this.last = f; if (this.t0 == null) return [];
+    const dt = g ? f.t - g.t : 0; this.tLast = f.t; if (!g || dt <= 0) return [];
+    const before = this.odo();
+    if (Math.max(f.v || 0, g.v || 0) >= TSD_MOVING) this.raw += dist([g.lon, g.lat], [f.lon, f.lat]);
+    const d = this.odo() - before;
+    if (this.free || this.noCast || !this.cast) this.ideal += dt;                  // (timing waits)
+    else this.ideal += d / this.cast;
+    return this._apply(this.odo());
+  }
+  setCast(c) { this.cast = c; this.noCast = false; }
+  setFree(on) { this.free = !!on; }
+  adjust(m) { this.adj += m; }
+  // an odometer check: the official distance here -> the new factor (the distance so far re-scaled)
+  calibrate(officialM) { if (this.raw > 100 && officialM > 0) { this.factor = (officialM - this.adj) / this.raw; } return this.factor; }
+  mark(name, t) { const m = { name: name || `CP${this.marks.length + 1}`, odo: this.odo(), t: this.elapsed(t), delta: this.delta(t) }; this.marks.push(m); return m; }
+  upcoming(k = 3) { return this.rows.slice(this.next, this.next + k); }
+  // the speed to hold to be back on time in `over` seconds (m/s), or null
+  advise(over = 60) { const d = this.delta(); return d == null ? null : Math.max(0, this.cast * (1 + d / over)); }
 }
