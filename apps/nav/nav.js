@@ -546,22 +546,24 @@ function gpsWaiting(g = state.gps) {
   return t('nav.waiting_gps');
 }
 
-function onFix(p, track, speed) {
+// (course: the GPS's direction of travel, degrees. Not named track: that's track mode's module, below)
+function onFix(p, course, speed) {
   const prev = state.pos, now = performance.now();
   state.trail.push([p[0], p[1], Date.now() / 1000, state.gps?.eph ?? null]);           // (the last 20 s, for rerouteCheck; never saved)
   while (state.trail.length && Date.now() / 1000 - state.trail[0][2] > TRAIL_S) state.trail.shift();
   const held = suspectFix(p, speed);                  // the GPS isn't believed right now: along the route instead
-  if (held) { p = held.p; track = held.bearing; }
+  if (held) { p = held.p; course = held.bearing; }
   const shown = smoothNow(now);                     // where the arrow is drawn this instant (before this fix)
   state.pos = p; state.speed = speed;
-  if (track != null && speed > 1.5) state.heading = track;
+  if (course != null && speed > 1.5) state.heading = course;
   else if (prev && hav(prev, p) > (speed > 1.5 ? 4 : 12)) state.heading = bearing(prev, p);   // (parked: GPS wander isn't a direction)
   newFix(held ? p : onRouteLine(p), state.heading, speed, now, shown);
   const mph = state.units === 'imperial' ? speed * 2.23694 : speed * 3.6;
   $('speed').textContent = Math.round(mph);
   focusTick(speed);
-  track?.offerCheck(p, speed);                          // (at a race track, slowly: track mode offered)
-  if (state.route) guide();
+  if (state.route) guide();                           // the turn, distance, time left and arrival - every fix
+  try { track?.offerCheck(p, speed); }                // (at a race track, slowly: track mode offered)
+  catch (e) { console.error('track offer', e); }      // (never in the way of the route)
 }
 
 // ------------------------------------------------------------------ the arrow glides instead of hopping
