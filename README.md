@@ -1,6 +1,22 @@
 # Pi4B Headunit
 
-CarPlay / Android Auto + themed offline navigation on a Raspberry Pi 4B.
+A car head unit on a Raspberry Pi 4B: CarPlay and Android Auto (Hudiy), themed **offline navigation** for the
+whole US, iPod / USB music, AM/FM radio, voice commands, and a **track mode** for circuit laps, autocross,
+RallyCross, stage rally with pace notes and TSD rallies. Built for a 1997 Mazda Miata, a 1997 Ford F-250 and a
+2017 Nissan Frontier; updated over the air from GitHub with signed releases, and its diagnostics and track
+sessions upload, encrypted, to a private repo.
+
+**What it does**
+
+| | |
+|---|---|
+| **Phones** | CarPlay (wired / wireless, Carlinkit dongle) and Android Auto (Hudiy). The map stays in front with the phone behind it: the phone's next turn, now playing and calls show on the map, and the caller is named from the phone's contacts |
+| **Navigation** | Offline map (four game-inspired skins, day / night switching at sunset), offline routing and search (places, streets, house numbers, gas stations with diesel), route choices side by side, *Less stops* for a stick shift (with hill starts), *Scenic* routes, avoiding license-plate cameras, live traffic (TomTom, TxDOT closures) with predictions offline, a precise GPS mode with an external antenna |
+| **While driving** | **Focus mode** (bigger turn and speed-limit display, nothing that needs reading), a **g-force meter**, **voice commands** ("traffic ahead, avoid major roads", "how long until I get there", "track mode"), search and every setting available while moving |
+| **Track mode** (Miata) | Every US road course and kart track on the map. Circuit laps with splits and a live delta, autocross, RallyCross with cone penalties, **stage rally** with pace notes worked out from the road and your own voice notes, **TSD rally** with CAST, odometer and checkpoints. GPS at 10 fixes a second; sessions export to RaceChrono, VBOX, RaceRender and others |
+| **Media** | iPod Nano / USB music by its tags, AM/FM radio (RTL-SDR), Bluetooth speakers |
+| **Car** | Ignition-safe power (CarPiHAT, or a relay latch), amp turn-on without a pop, power antenna, screen dimming with the dash lights, cooling fan, backup camera and steering-wheel controls (Frontier) |
+| **Looking after it** | Signed over-the-air updates with automatic rollback, diagnostics and usage logs, an **upload queue** that sends diagnostics and track sessions to your private GitHub repo (encrypted for your Mac) once the car is on Wi-Fi |
 
 ![Map skins](docs/Map_Skins_Preview.png)
 
@@ -31,6 +47,20 @@ game artwork, logos or fonts: Neon Overdrive (cyberpunk neon), Sunset Junction (
 Street Heat (underground street racing), After Midnight (deep-blue night city).
 
 ---
+
+## 0. Your Mac: set up once
+
+Everything is driven from the project folder on the Mac. **Run every `tools/...` command from inside it**
+(`cd ~/Documents/Pi4B_HeadUnit` first; from anywhere else you get *No such file or directory*).
+
+| What | How | Needed for |
+|---|---|---|
+| Python 3 and git | Xcode command line tools: `xcode-select --install` | everything |
+| Homebrew tools | `brew install age gh` | encrypted diagnostics / track uploads (`age`); optional GitHub CLI (`gh`) |
+| Your **GitHub SSH key** | `ls ~/.ssh/*.pub` (have one?) or `ssh-keygen -t ed25519 -C "macbook"`; `pbcopy < ~/.ssh/id_ed25519.pub`; add it at github.com/settings/keys (*New SSH key*, type *Authentication*); check: `ssh -T git@github.com` | pushing releases, reading uploaded diagnostics (`--github`) |
+| Your **release key** | `ssh-keygen -t ed25519 -C "headunit-release" -f ~/.ssh/headunit_release`; its `.pub` line goes in `config/release-signers` (section 6) | publishing updates |
+| A key for each head unit | `python3 tools/push-maps.py --setup-key --host miata-headunit.local` (SSH login over Wi-Fi turned on in the car first) | no password prompts for every push |
+| The map tools | section 2 (`python3 -m venv hu-maps`, `pip install pyvalhalla==3.9.1 osmium`) | building routing, search and tracks |
 
 ## 1. Install: pick one way
 
@@ -98,6 +128,15 @@ steps as here, for that vehicle and kind of card).
    Fitting the CarPiHAT later needs no setting changes: the card already expects it (Miata wiring:
    `docs/Miata_CDX-F5710_Harness_to_CarPiHAT.pdf`).
 7. Password later: *Settings → Developer → Open terminal*, then `passwd`.
+8. **After the first boot** (car and Mac on the same Wi-Fi, *Settings → Developer → SSH login over Wi-Fi: On*):
+
+   | Step | Command or place |
+   |---|---|
+   | Routing, search and (Miata) the race tracks | `python3 tools/push-maps.py HEADUNIT_MAPS --host miata-headunit.local` (only the tracks: `--only tracks`) |
+   | Diagnostics and track uploads to your private repo | `tools/get-diag.sh --setup-upload miata-headunit.local`, then the deploy key on GitHub (section 5) |
+   | Live traffic | *Settings → Driving → Traffic → TomTom key* |
+   | A TSD rally route (Miata) | `python3 tools/push-tsd.py my-rally.csv --host miata-headunit.local` (section 3, *Track mode*) |
+   | Check everything | *Settings → Developer → Collect diagnostics*, then `tools/get-diag.sh miata-headunit.local` |
 
 **Building the images.** `tools/build-images.sh <version>` (above) is the normal way. By hand:
 download *Raspberry Pi OS (64-bit) with desktop* (`.img.xz`) into `out/cache/`, then
@@ -293,10 +332,12 @@ Or copy the folder onto any USB stick and plug it into the head unit: it imports
 
 ## 3. Wiring
 
-Full harness pinouts and the parts for each tier are in the parts-list spreadsheet (tabs
-*Wiring F-250* and *Wiring Miata*). The Pi side:
+Full harness pinouts and the parts for each tier are in the parts-list spreadsheet (tabs *Wiring F-250* and
+*Wiring Miata*). Car screens connect to **HDMI 0**, the micro-HDMI port next to the USB-C power socket
+(`DISPLAY_TYPE=monitor` works on either port). Before connecting anything, **meter every factory wire** with the key
+off, the key on, and the lights on.
 
-Car screens connect to **HDMI 0**, the micro-HDMI port next to the USB-C power socket (`DISPLAY_TYPE=monitor` works on either port).
+**Tiers 1–2 (relay module)**
 
 | Pi pin | Use |
 |---|---|
@@ -305,28 +346,44 @@ Car screens connect to **HDMI 0**, the micro-HDMI port next to the USB-C power s
 | GPIO26 (pin 37) | Power hold → relay module CH1 (`gpio-poweroff`; drops only after a clean halt) |
 | GPIO27 (pin 13) | Amp remote turn-on → relay CH2 |
 | GPIO22 (pin 15) | Power antenna → relay CH3 (raised only while the radio plays) |
-
-**Tier 3 (TJD CarPiHAT)** uses the HAT's own pins instead (from its
-[Quick Start Guide](https://github.com/gecko242/CarPiHat/wiki/Quick-Start-Guide)): ignition sense GPIO12
-(high = key on), power latch GPIO25, illumination GPIO13, 12V outputs OUT_0 = GPIO27 (amp remote) and
-OUT_1 = GPIO22 (power antenna), and its real-time clock on I2C (DS1307 on boards v0.4–0.6; set `RTC=ds3231`
-for a v0.3 board, `RTC=none` without one). The ignition wire switches the HAT's 12V supply on by itself, and
-the Pi keeps the latch until it has shut down.
 | GPIO5 (pin 29) | Reverse sense (Frontier) → shows the backup camera through Hudiy's API |
 
-How the power sequence works:
-- Key on: the relay latches and the Pi boots. The amp switches on 6 seconds later, so there's no pop.
-- Key off: the amp cuts out right away, then a countdown starts. It's **60 s on the F-250**, so a
-  stall, restart or long glow-plug wait doesn't power-cycle the head unit, and **20 s on the Miata**.
-  When the countdown ends, the Pi shuts down cleanly and then releases its own power.
-- The power daemon only arms after it has seen the key **on** once, so a Pi on the bench never
-  shuts itself off.
-- **Tier 3 (CarPiHAT):** the pins above are set automatically (`TIER3` in `config/tiers.conf`); check
-  them against your board's revision before the first drive.
-- **Bench testing without the ignition wire:** set `POWER_MODE=none`.
+**Tier 3 (TJD CarPiHAT)** uses the HAT's own pins (from its
+[Quick Start Guide](https://github.com/gecko242/CarPiHat/wiki/Quick-Start-Guide)), already set for tier 3 in
+`config/tiers.conf`: ignition sense GPIO12 (high = key on), power latch GPIO25, illumination GPIO13, 12 V outputs
+OUT_0 = GPIO27 (amp remote) and OUT_1 = GPIO22 (power antenna), reverse GPIO7, and its real-time clock on I2C
+(DS1307 on boards v0.4–0.6; `RTC=ds3231` for a v0.3 board, `RTC=none` without one). The ignition wire switches the
+HAT's 12 V supply on by itself, and the Pi keeps the latch until it has shut down.
 
-Before connecting anything, **meter every factory wire** with the key off, the key on, and the
-lights on.
+The Miata's plugs, from its Sony CDX-F5710 harness (the full guide with fuses, order and checks:
+`docs/Miata_CDX-F5710_Harness_to_CarPiHAT.pdf`; the plug drawing: `docs/CarPiHAT_Main_Loom_Miata.png`). **Match the
+numbers moulded on each plug and printed on the board**, not left / right:
+
+| Plug | Pin | CarPiHAT | Wire (Sony pin) |
+|---|---|---|---|
+| Main loom (6-pin) | 1 | Ground | Black (8) - connect first |
+| | 2 | Illumination (GPIO13) | Orange / white (14) |
+| | 3 | 12 V constant | Yellow (16), 5 A inline fuse |
+| | 4 | Ground | optional second ground |
+| | 5 | 12 V switched (GPIO12) | Red (7), 1 A inline fuse |
+| | 6 | Reverse (GPIO7) | not used (the reverse-light wire, for a camera later) |
+| AUX OUT (4-pin) | 2 | OUT_0 (GPIO27) | Blue / white (5) → the amp's REM |
+| | 4 | OUT_1 (GPIO22) | Blue (6) → power antenna (relay if it draws over 1 A) |
+| AUX IN (4-pin) | 4 / 3 | 12 V switched / ground | the fan's yellow / black |
+| Pi header (through a stacking header) | 31 / 35 | GPIO6 / GPIO19 | the fan's green (speed sensor) / blue (speed control), each through a 1 kΩ resistor |
+
+Speakers don't go to the CarPiHAT (it has no amplifier): Pi USB → Behringer UCA202 → BOSS R1002 → door speakers
+(white and grey pairs; the black-striped wire is −). Cap and tape the rear pairs (green, violet) and the light-blue
+phone-mute wire. The amp gets its own fused feed from the battery and its own chassis ground.
+
+How the power sequence works:
+- Key on: the relay latches (or the CarPiHAT switches on) and the Pi boots. The amp switches on 6 seconds later, so
+  there's no pop.
+- Key off: the amp cuts out right away, then a countdown starts. It's **60 s on the F-250**, so a stall, restart or
+  long glow-plug wait doesn't power-cycle the head unit, and **20 s on the Miata**. When the countdown ends, the Pi
+  shuts down cleanly and then releases its own power.
+- The power daemon only arms after it has seen the key **on** once, so a Pi on the bench never shuts itself off.
+- **Bench testing without the ignition wire:** set `POWER_MODE=none`.
 
 ---
 
@@ -370,11 +427,36 @@ direction, made sparse beside the routing data in `/var/lib/headunit/traffic`), 
   `python3 tools/push-traffic.py traffic-seed.json --host miata-headunit.local` (or copy traffic-seed.json to
   the top of a USB stick and plug it in). Only per-road, per-hour speeds leave your computer.
 
+### Focus mode (all vehicles)
+*Settings → Driving → Focus mode while driving* (on unless `FOCUS_MODE=0`). After about 5 seconds above 10 mph the
+map keeps only what helps while moving: the next turns, the speed with the road's speed limit (from the map data),
+the arrival time, music and call buttons. Search and every setting stay available. Dropping a pin, the phone's
+address book, changing saved places and Hudiy's call screen say *Available when stopped* (or tap the mic). It goes
+back to normal after 30 s stopped. Why: what distracts on a car screen is reading and typing, not a glance at a map.
+
+### G-force meter (all vehicles; on by default in the Miata)
+*Settings → Driving → G-force meter*: a dot on the map for the force you feel in the seat (braking pushes it up,
+speeding up down, a corner to the side), with a 6-second fading trail so a corner draws its shape; rings at 0.25,
+0.5 and 0.75 g, green, then amber past 0.5 g and red past 0.7 g. It's worked out from the GPS (speed change ahead, speed × turning rate sideways), so it runs about a
+second behind and needs no extra sensor. While it's switched on it stays on screen; with no GPS fix it waits, grey,
+in the middle.
+
+### GPS
+The head unit uses any USB GPS (section 1, `50-gps`). With the **Adafruit Ultimate GPS** and its **external antenna**
+(Adafruit 960 + the 851 adapter, on top of the dash) it switches to a **precise mode** once the fix is good (6+
+satellites, accuracy within 15 m): the map trusts it sooner and tighter, so a frontage road or a feeder shows on the
+next fix or two; WAAS corrections are on (`SBAS_OFF=1` to leave them off). A **CR1220 coin cell** keeps its clock
+and satellites while parked. Fix rate: **1 a second** for driving, **10 a second in track mode** (the most this
+receiver does; WAAS only works at 5 a second or slower, so it's off while track mode runs). The track screen's chip
+shows the rate really arriving (amber below 4). A faster receiver (u-blox NEO-M9N, up to 25 a second, four satellite
+systems) isn't supported yet.
+
 ### Track mode (Miata: `TRACK_MODE=1`)
 Lap timing on a circuit, run timing at an autocross or a RallyCross, stage rally with pace notes, and TSD rally,
 with the GPS at its fastest (the Adafruit at 10 fixes a second while track mode is on). Start it from the card that
 comes up when you drive slowly into a road course or kart track on the map, by saying "track mode" / "autocross" /
-"rallycross" / "stage rally" / "road rally", or from Settings → Driving → Track mode.
+"rallycross" / "stage rally" / "road rally", or from Settings → Driving → Track mode. Every screen:
+[`docs/screenshots`](docs/screenshots/README.md).
 
 - **Circuit**: the start/finish line is set once per track and kept - parked on it, *Set it here*; or tap where
   it crosses the track's outline. Then: the lap clock, the **live delta** against your best lap at the same spot
@@ -532,17 +614,52 @@ The queue is in Settings → Developer → **Uploads**: what's waiting, what's g
 button shows how many are waiting. The head unit checks every minute, and right after a new bundle or track
 session. Nothing waiting is pruned away (the newest 10 bundles are kept, plus any not uploaded yet, up to 30).
 
-Set it up once (needs `brew install age` on the Mac):
-1. On GitHub, create a **private** repo, e.g. `frozenframework/headunit-diag` (empty is fine).
-2. For each head unit, on the same Wi-Fi: `tools/get-diag.sh --setup-upload miata-headunit.local` (another
-   repo: add `owner/repo`). It makes the Mac's key the first time (`~/.config/headunit/diag-age-key.txt`:
-   **back it up** - the bundles open only with it), and gives the head unit that key's public half, where to
-   upload and GitHub's host keys. It prints the head unit's own deploy key.
-3. On GitHub: the repo → Settings → Deploy keys → Add deploy key, tick **Allow write access**, paste it.
-   (Or the `gh repo deploy-key add` line it prints.)
-4. Test: `ssh headunit@miata-headunit.local python3 /opt/headunit/bin/hu_diag_upload.py now`
-   (age 1.4 on the Mac makes post-quantum keys by default, which the head units' age can't use yet:
-   `--setup-upload` makes a classic key, with `age-keygen -pq=false`.)
+**Set it up once** (car and Mac on the same Wi-Fi, *Settings → Developer → SSH login over Wi-Fi: On*; every command
+from the project folder: `cd ~/Documents/Pi4B_HeadUnit`):
+
+1. **On the Mac:** `brew install age`, and your Mac's SSH key on your GitHub account (section 0: github.com/settings/keys).
+2. **On GitHub:** create a **private** repo, e.g. `frozenframework/headunit-diag` - empty (no README, .gitignore or
+   license). In its *Settings → Actions → General*, choose *Disable actions*.
+3. **Link the car:** `tools/get-diag.sh --setup-upload miata-headunit.local` (another repo: add `owner/repo` at the
+   end). The first time, it makes the Mac's key `~/.config/headunit/diag-age-key.txt` - **back it up** (a password
+   manager or an encrypted backup): the bundles open only with it. It gives the car that key's public half, where to
+   upload and GitHub's host keys, and prints the car's own deploy key (a line starting `ssh-ed25519`). (age 1.4 on
+   the Mac makes post-quantum keys by default, which the car's age can't use yet: the script makes a classic key,
+   `age-keygen -pq=false`, and keeps an unused post-quantum one aside as `diag-age-key.pq-unused.txt`.)
+4. **Add the car's key to the repo:** the repo → *Settings → Deploy keys → Add deploy key*, title `miata`, paste
+   the `ssh-ed25519 …` line, **tick Allow write access**, *Add key*. To print it again:
+   `ssh headunit@miata-headunit.local python3 /opt/headunit/bin/hu_diag_upload.py pubkey`.
+5. **Test the three links**, then the whole way round:
+   ```bash
+   # Mac -> car
+   ssh headunit@miata-headunit.local 'echo "car OK: $(hostname), version $(cat /opt/headunit/VERSION)"'
+   # car -> GitHub (with its deploy key): "Hi frozenframework/headunit-diag!", a commit hash, and "on": true
+   ssh headunit@miata-headunit.local 'D=/var/lib/headunit/diag-upload; S="ssh -F /dev/null -i $D/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=$D/known_hosts -o StrictHostKeyChecking=yes"; $S -T git@github.com 2>&1 | head -1; GIT_SSH_COMMAND="$S" git ls-remote git@github.com:frozenframework/headunit-diag.git HEAD; python3 /opt/headunit/bin/hu_diag_upload.py status'
+   # Mac -> GitHub (with your own key): "Hi frozenframework!" and a commit hash
+   ssh -T git@github.com; git ls-remote git@github.com:frozenframework/headunit-diag.git HEAD
+   # all the way: a fresh bundle on the car, uploaded, pulled and opened on the Mac
+   ssh headunit@miata-headunit.local 'sudo -n /opt/headunit/bin/hu-diag.sh --bundle linktest >/dev/null && python3 /opt/headunit/bin/hu_diag_upload.py now | tail -1' && tools/get-diag.sh --github miata
+   ```
+6. **The F-250 and the Frontier:** steps 3–5 with `f250-headunit.local` / `frontier-headunit.local`, each with its
+   own deploy key (title `f250`, `frontier`). Each car uploads into its own folder of the same repo.
+
+**Reading them** from anywhere: `tools/get-diag.sh --github [miata|f250|frontier]` (the newest 10, decrypted into
+`diag/<bundle>/report.txt`; age 1.4 may warn that the key isn't post-quantum - that's expected), track sessions
+`tools/get-track.sh --github` (into `track-sessions/`). Over Wi-Fi, without GitHub: `tools/get-diag.sh
+miata-headunit.local` makes and fetches a bundle there and then.
+
+**If something fails:**
+
+| Message | Where | Fix |
+|---|---|---|
+| `can't open file '/Users/…/tools/…'` | Mac | Run it from the project folder: `cd ~/Documents/Pi4B_HeadUnit` |
+| `recipient must be an age public key` | `--setup-upload` | An older project copy with age 1.4: update the project, run it again (a classic key is made) |
+| `Could not resolve hostname` | Mac → car | The car isn't on the same Wi-Fi yet, or still starting |
+| `Permission denied (publickey)` | car → GitHub | The car's deploy key isn't in the repo's Deploy keys |
+| `key … marked as read only` | car → GitHub | Edit the deploy key: tick *Allow write access* |
+| `Host key verification failed` | car → GitHub | Run `--setup-upload` again (it refreshes GitHub's host keys) |
+| `Permission denied (publickey)` | Mac → GitHub | Your Mac's key isn't on your account: github.com/settings/keys |
+| `Write access to repository not granted` / 403 | Mac → GitHub (https) | The saved GitHub login on the Mac doesn't cover this repo: use SSH (`unset HU_DIAG_REPO_URL`) or give that token the repo |
 
 - **Only you can read them**: the repo is private, and each bundle is encrypted with age to the Mac's key,
   so neither GitHub nor anyone holding a head unit (whose key can read the repo) can open one.
@@ -629,12 +746,38 @@ when you choose), and maps (Settings → Maps).
 - USB drives mount **read-only** with `noexec,nosuid,nodev`. The one exception is a stick labeled
   HUEXPORT, which is used to export logs.
 - Hudiy is closed source. Everything in this folder is plain text you can read.
+- **Diagnostics and track sessions** leave the car only encrypted for your Mac's key (age), into your private repo,
+  over SSH with a deploy key made on the car for that one repo (no GitHub token anywhere on the car; GitHub's host
+  keys are pinned). Diagnostics leave out passwords, Wi-Fi keys, the Hudiy order number, contacts, saved places and
+  positions; Bluetooth addresses are masked. Track sessions do hold positions (the laps themselves), so they're never
+  in the usage log or the diagnostics.
+- **Voice**: a voice command's sound goes straight into the recognizer and is never kept. Stage rally's voice notes
+  are recordings you make on purpose; they stay on the head unit (never uploaded, never in the diagnostics) and go
+  when you delete the note or the stage.
+- The **TomTom key** is kept in its own file, never in the settings, the API or the diagnostics.
 
 ## 8. Rebuilding the web assets (only if you change themes)
 ```bash
 cd tools && npm install && npm run build      # fonts, styles, sprites, maplibre/pmtiles
 ```
 Skin colors live in `tools/themes.json`.
+
+## 9. Handy commands (from the Mac, in the project folder)
+
+| To | Run |
+|---|---|
+| Publish an update | `tools/release.sh 1.2.86 "What changed"` |
+| Send routing + search (+ tracks) | `python3 tools/push-maps.py HEADUNIT_MAPS --host miata-headunit.local` |
+| Send only the race tracks / search / land cover | `... --only tracks` / `--only search` / `--only landcover` |
+| Stop typing the car's password | `python3 tools/push-maps.py --setup-key --host miata-headunit.local` |
+| Diagnostics now, over Wi-Fi | `tools/get-diag.sh miata-headunit.local` (the ones already there: add `--saved`) |
+| Diagnostics from anywhere | `tools/get-diag.sh --github miata` |
+| Track sessions | `tools/get-track.sh --github`, `tools/get-track.sh --usb /Volumes/HUEXPORT`, `tools/get-track.sh miata-headunit.local` |
+| Upload what's waiting, now | `ssh headunit@miata-headunit.local python3 /opt/headunit/bin/hu_diag_upload.py now` |
+| A TSD rally route | `python3 tools/push-tsd.py my-rally.csv --host miata-headunit.local` (`--check` only checks it) |
+| Traffic head start from Google Timeline | `python3 tools/timeline-traffic.py ...` then `python3 tools/push-traffic.py ...` (section 3, *Traffic*) |
+| Log in to the car | `ssh headunit@miata-headunit.local` |
+| Rebuild the CAD parts / reference models | `python cad/headunit_mount.py`, `python cad/parts/make_parts.py` |
 
 ## Credits and licenses
 Map data © OpenStreetMap contributors (ODbL), tiles via Protomaps. Routing: Valhalla (MIT).

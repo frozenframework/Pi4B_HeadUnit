@@ -569,7 +569,7 @@ export function setupTrack(ctx) {
     T.tsdInfo = { unit: o.unit || (imperial() ? 'mi' : 'km'), name: o.name || '' };
     T.track = { name: o.name || t(o.noCast ? 'trk.tsd_nocast' : 'trk.tsd_keypad'), kind: 'tsd' };
     logEvent('tsd_start', { how: o.noCast ? 'nocast' : o.rows?.length ? 'route' : 'keypad', rows: o.rows?.length || 0 });
-    hideSheet(); paint();
+    pad(null); hideSheet(); paint();                              // (the keypad of an earlier session closed)
     if (o.pad) pad('cast');
   }
   const tsdNow = () => T.tsd?.last?.t ?? Date.now() / 1000;
