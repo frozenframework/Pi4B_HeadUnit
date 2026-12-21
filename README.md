@@ -364,13 +364,17 @@ numbers moulded on each plug and printed on the board**, not left / right:
 | Main loom (6-pin) | 1 | Ground | Black (8) - connect first |
 | | 2 | Illumination (GPIO13) | Orange / white (14) |
 | | 3 | 12 V constant | Yellow (16), 5 A inline fuse |
-| | 4 | Ground | optional second ground |
-| | 5 | 12 V switched (GPIO12) | Red (7), 1 A inline fuse |
+| | 4 | Ground | the fan's black (its own ground pin) |
+| | 5 | 12 V switched (GPIO12) | Red (7), 1 A inline fuse; the fan's yellow spliced into it after the fuse |
 | | 6 | Reverse (GPIO7) | not used (the reverse-light wire, for a camera later) |
 | AUX OUT (4-pin) | 2 | OUT_0 (GPIO27) | Blue / white (5) → the amp's REM |
 | | 4 | OUT_1 (GPIO22) | Blue (6) → power antenna (relay if it draws over 1 A) |
-| AUX IN (4-pin) | 4 / 3 | 12 V switched / ground | the fan's yellow / black |
-| Pi header (through a stacking header) | 31 / 35 | GPIO6 / GPIO19 | the fan's green (speed sensor) / blue (speed control), each through a 1 kΩ resistor |
+
+The cooling fan (Noctua NF-A6x25 PWM) is power only, all from the main loom: black to pin 4, yellow spliced into the
+red wire after its 1 A fuse (so it runs only with the key, and the fuse covers it), green and blue insulated and
+left unconnected (with no speed signal a Noctua runs at full speed). Two fans: both yellows into the same splice,
+both blacks joined into one wire to pin 4. For speed control later: blue to the Pi's pin 35 (GPIO19), green to
+pin 31 (GPIO6) through a 1 kΩ resistor; the head unit is already set for it.
 
 Speakers don't go to the CarPiHAT (it has no amplifier): Pi USB → Behringer UCA202 → BOSS R1002 → door speakers
 (white and grey pairs; the black-striped wire is −). Cap and tape the rear pairs (green, violet) and the light-blue
