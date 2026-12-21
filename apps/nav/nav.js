@@ -701,7 +701,7 @@ function beginRoute(r, dest, reason, t0) {
   state.dest = dest; state.progress = 0; state.offCount = 0; state.wrongWay = 0; endSuspect('new_route'); state.spoken.clear(); state.prepIdx = null;
   state.routeGuess = !gpsStart.logged && !SIM && !PREVIEW;     // (planned from the last parked spot: no position yet - firstFixRoute)
   state.etaAdj = null; state.trafficAt = Date.now();
-  refreshRoute(); resetMarkers();
+  state.routeDrawn = 0; refreshRoute(); resetMarkers();
   document.body.classList.add('navigating'); $('guide').classList.remove('hidden'); $('destSheet').classList.add('hidden');
   logEvent('route_ok', { reason, ms: Math.round(performance.now() - t0), miles: +(r.summary.length).toFixed(1) });
   if (reason === 'new') {
@@ -1141,7 +1141,8 @@ function guide() {
     if (P.quick) state.spoken.add(`${idx + 1}f`);     // its own heads-up would come right after: skip it
   }
   if (state.prepIdx !== ni) { state.prepIdx = ni; prepareAhead(rt, ni); }
-  if (best.i % 5 === 0) refreshRoute();
+  // the line behind the car trimmed every few points passed (not only on every 5th point: a fix can skip past it)
+  if (Math.abs(best.i - (state.routeDrawn ?? -1e9)) >= 5) { state.routeDrawn = best.i; refreshRoute(); }
 }
 
 // What's said for a maneuver: a heads-up at a set distance ("In half a mile, ...": the same words every time,

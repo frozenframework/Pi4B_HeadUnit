@@ -32,7 +32,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 NEAR_M = 250                    # how close to a track's outline counts as "at the track"
-ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,60}$")
+ID_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,59}$")      # (never "." or "..": ids become file and folder names)
 # Settings > Driving > Track mode > Analysis app: (name, the file to open, confirmed). Confirmed from the app's own
 # documentation / forum: RaceChrono imports .vbo; VBOX Circuit Tools is .vbo's own app; RaceRender reads CSV, GPX
 # and NMEA. The others weren't confirmed when this was written: their best guess first, and every format is

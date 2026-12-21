@@ -69,4 +69,23 @@ Device.pin_factory.pin(13).drive_high(); pm.tick(2); st = json.loads((td / "stat
 assert st["illum_seen"] and st["illum"] and (td / "seen").exists()
 Device.pin_factory.pin(13).drive_low(); pm2 = hp.PowerManager(conf, acc, ill, None, shutdown=lambda: None, now=0, state_file=td / "state.json")
 pm2.tick(3); st = json.loads((td / "state.json").read_text()); assert st["illum_seen"] and not st["illum"], "kept across starts"
-print("power manager: all 6 scenarios pass (screen-on output, dash-light wire seen)")
+# 7) The shutdown was asked for but the Pi is still running: asked again every SHUTDOWN_RETRY s while the key stays
+#    off (a Pi left on the constant 12 V flattens the battery); key back on: carries on, and the next key-off counts again
+pm, pin, amp, calls = rig(); pin.drive_low()
+for t in range(0, 10): pm.tick(t)
+pin.drive_high()
+for t in range(10, 71): pm.tick(t)
+assert calls == ["off"]
+for t in range(71, 190): pm.tick(t)
+assert calls == ["off"], "not again before SHUTDOWN_RETRY (120 s)"
+pm.tick(190); assert calls == ["off", "off"], calls
+pm.tick(250); assert calls == ["off", "off"]
+pin.drive_low(); pm.tick(320)
+assert not pm.done and calls == ["off", "off"], "key on again: carries on"
+for t in range(321, 400): pm.tick(t)
+assert amp.value, "the amp comes back"
+pin.drive_high()
+for t in range(400, 460): pm.tick(t)
+assert calls == ["off", "off"]
+pm.tick(460); assert calls == ["off", "off", "off"], "the next key-off counts down again"
+print("power manager: all 7 scenarios pass (screen-on output, dash-light wire seen, a shutdown that didn't happen)")

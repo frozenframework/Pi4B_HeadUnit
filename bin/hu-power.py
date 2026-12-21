@@ -7,7 +7,8 @@ Key ON  -> ACC_GPIO goes active -> amp turns on after AMP_ON_DELAY (no turn-on p
           input drives GPIO12 high (ACC_ACTIVE=high, ILLUM_ACTIVE=high, REVERSE_ACTIVE=high).
 Key OFF -> amp off at once, then a SHUTDOWN_DELAY countdown. Key back on cancels it.
           When the countdown ends: clean shutdown. The gpio-poweroff overlay drops the hold
-          relay only after the Pi has fully halted, which cuts power to everything.
+          relay only after the Pi has fully halted, which cuts power to everything. Still running
+          SHUTDOWN_RETRY s (120) later: asked again (key still off), or carries on (key back on).
 Safety:  it only "arms" after it has seen the key ON once since boot, so a Pi on the bench
           (no ignition wire) never shuts itself down.
 Screen:  SCREEN_GPIO (optional) is a "screen on" output: driven on as soon as this starts at boot -
@@ -34,7 +35,8 @@ class PowerManager:
         self.acc, self.illum, self.amp = acc, illum, amp
         self.shutdown = shutdown or (lambda: (subprocess.run(["sync"]), subprocess.run(["systemctl", "poweroff"])))
         self.state_file = state_file
-        self.armed = False; self.off_since = None; self.on_since = None; self.done = False
+        self.armed = False; self.off_since = None; self.on_since = None; self.done = False; self.done_at = None
+        self.retry = float(conf.get("SHUTDOWN_RETRY", 120))   # still running this long after asking to shut down: ask again
         # backup camera: shown at once when reverse is selected, hidden CAMERA_OFF_DELAY s after leaving it
         self.reverse, self.camera = reverse, camera
         self.cam_off_delay = float(conf.get("CAMERA_OFF_DELAY", 2)); self.cam_on = False; self.rev_off_since = None
@@ -57,6 +59,14 @@ class PowerManager:
                 self.rev_off_since = self.rev_off_since if self.rev_off_since is not None else now
                 if now - self.rev_off_since >= self.cam_off_delay:
                     self.cam_on = False; self.camera(False); print("reverse: camera off", flush=True)
+        if self.done and now - self.done_at >= self.retry:
+            # the shutdown was asked for but the Pi is still running (systemctl failed, a hung service): with the key
+            # back on, carry on as normal (the next key-off counts down again); still off, ask again - a Pi left
+            # running on the constant 12 V would flatten the battery
+            if key:
+                self.done = False; self.off_since = None; print("shutdown didn't happen; key on again: carrying on", flush=True)
+            else:
+                self.done_at = now; print("still running after the shutdown: asking again", flush=True); self.shutdown()
         if key:
             if self.screen and not self.screen.value:
                 self.screen.on(); print("key on: screen on", flush=True)
@@ -73,7 +83,7 @@ class PowerManager:
             if self.armed and not self.done:
                 self.off_since = self.off_since if self.off_since is not None else now
                 if now - self.off_since >= self.delay:
-                    self.done = True; print("key off long enough: shutting down", flush=True)
+                    self.done = True; self.done_at = now; print("key off long enough: shutting down", flush=True)
                     self.write(key); self.shutdown()
         self.write(key, now)
 
