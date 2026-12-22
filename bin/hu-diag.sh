@@ -31,9 +31,28 @@ redact() {
          -e 's/(lastPos|lnglat|from|to|near)("?[[:space:]]*[:=][[:space:]]*\[)-?[0-9.]+,[[:space:]]*-?[0-9.]+/\1\2(hidden)/g'
 }
 
+# The Pi's own power check in plain words (vcgencmd get_throttled: a bit for each - now, and since this start).
+# Undervoltage: its 5 V supply fell below ~4.63 V (the CarPiHAT's regulator, or a weak cable / USB supply).
+# It can't measure the voltage itself, nor the car's 12 V: only whether 5 V ever dropped too low.
+power_words() {
+  local v=$(( ${1:-0} )) now=() since=()
+  (( v & 0x1 )) && now+=("undervoltage"); (( v & 0x2 )) && now+=("speed capped"); (( v & 0x4 )) && now+=("slowed down")
+  (( v & 0x8 )) && now+=("at its heat limit")
+  (( v & 0x10000 )) && since+=("undervoltage"); (( v & 0x20000 )) && since+=("speed capped"); (( v & 0x40000 )) && since+=("slowed down")
+  (( v & 0x80000 )) && since+=("at its heat limit")
+  if (( v == 0 )); then echo "power OK: no undervoltage, no slowdown since this start"; return; fi
+  local j
+  (( ${#now[@]} )) && { j=$(printf '%s, ' "${now[@]}"); echo "NOW: ${j%, }"; }
+  (( ${#since[@]} )) && { j=$(printf '%s, ' "${since[@]}"); echo "since this start: ${j%, }"; }
+  (( v & 0x10001 )) && echo "  (undervoltage: the 5 V supply fell below ~4.63 V - check the CarPiHAT's 12 V feed and ground, or the USB supply)"
+  (( v & 0x80008 )) && echo "  (heat limit: the Pi reached ~80 C - check the fan)"
+  return 0
+}
+
 report() {
   echo "head-unit diagnostics $(date)  version $(cat /opt/headunit/VERSION 2>/dev/null)  vehicle $(conf VEHICLE_ID)  user $U"
   sec "uptime / load / temperature / throttling / memory / disks"; uptime; vcgencmd measure_temp 2>&1; vcgencmd get_throttled 2>&1
+  th=$(vcgencmd get_throttled 2>/dev/null | sed -n 's/^throttled=//p'); [ -n "$th" ] && echo "power check: $(power_words "$th" | paste -sd ';' - | sed 's/;/; /g')"
   free -m; df -h / /boot/firmware /var/lib/headunit 2>&1
   sec "screens (kernel)"; for c in /sys/class/drm/card*-*; do [ -f "$c/status" ] && echo "$(basename "$c"): $(cat "$c/status") $(head -3 "$c/modes" | tr '\n' ' ')$([ -s "$c/edid" ] && echo " (EDID $(stat -c %s "$c/edid") bytes)")"; done
   echo "kernel command line: $(tr ' ' '\n' < /proc/cmdline | grep -E '^(video|fbcon)=' | tr '\n' ' ')"
@@ -245,6 +264,7 @@ PY
 }
 
 [ "${1:-}" = "--redact-test" ] && { redact; exit 0; }      # (tools/tests/test_diag.py)
+[ "${1:-}" = "--power-test" ] && { power_words "$2"; exit 0; }   # (tools/tests/test_diag.py)
 if [ "${1:-}" != "--bundle" ]; then                       # ---- the boot report on the SD card
   OUT=$B/diag.txt
   sleep "${1:-90}"     # let the desktop and Hudiy start (or fail) first

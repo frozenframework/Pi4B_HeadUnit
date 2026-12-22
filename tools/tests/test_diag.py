@@ -24,6 +24,15 @@ for secret in ("SuperSecret123", "hunter2", "12345", "abc", "4C:32:75:A1", "30.3
 assert "XX:XX:XX:XX:B2:C3" in out and '"lat": 30.3,' in out and "routing: ok" in out and "Robert's iPhone" in out, out
 print("1) kept out: Wi-Fi keys, passwords, the Hudiy order number, licences, most of each Bluetooth address, positions")
 
+# 1b) the Pi's power check (vcgencmd get_throttled) in plain words: OK, or what happened now / since this start
+pw = lambda v: subprocess.run(["bash", str(ROOT / "bin/hu-diag.sh"), "--power-test", v], capture_output=True, text=True).stdout
+assert pw("0x0").startswith("power OK"), pw("0x0")
+o = pw("0x50000"); assert "since this start: undervoltage, slowed down" in o and "NOW" not in o and "4.63 V" in o, o
+o = pw("0x50005"); assert "NOW: undervoltage, slowed down" in o and "since this start: undervoltage, slowed down" in o, o
+o = pw("0x80000"); assert "heat limit" in o and "undervoltage" not in o and "check the fan" in o, o
+assert 'echo "power check: $(power_words' in (ROOT / "bin/hu-diag.sh").read_text()
+print("1b) the Pi's power check in plain words (power OK / undervoltage / slowed down / heat limit, now and since the start)")
+
 # 2) a bundle (on this test machine most system tools are missing; it still has to come out complete)
 diag, boot = T / "diag", T / "bootfs"; boot.mkdir()
 env = {**os.environ, "HU_DIAG_DIR": str(diag), "HU_BOOTFS": str(boot)}
