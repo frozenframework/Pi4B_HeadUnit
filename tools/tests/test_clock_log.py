@@ -61,8 +61,15 @@ clk2 = Clock(LAST_NIGHT - _time.monotonic()); g = load(T, clk2); assert g["clock
 (T / "clock.json").write_text(json.dumps({"action": "waiting", "gps_rtc": {"action": "none", "why": "1980"}})); assert g["clock_known"]() is None
 ntp["v"] = "yes"; assert g["clock_known"]() == "internet"; ntp["v"] = "no"
 clk2.off += 3600; assert g["clock_known"]() == "jump"
-(T / "rtc0").write_text(""); assert load(T, Clock(REAL - _time.monotonic()), conf={"RTC_DEV": str(T / "rtc0")})["_clk"]["ok"]
-assert not load(T, Clock(0), conf={"RTC_DEV": str(T / "rtc0")})["_clk"]["ok"], "a clock chip that lost its battery (year 2000)"
+(T / "rtc0").write_text(""); chip = {"RTC_DEV": str(T / "rtc0"), "RTC_HCTOSYS": str(T / "hctosys")}
+(T / "hctosys").write_text("1\n")
+assert load(T, Clock(REAL - _time.monotonic()), conf=chip)["_clk"]["ok"], "the kernel set the clock from the chip at boot"
+assert not load(T, Clock(0), conf=chip)["_clk"]["ok"], "a clock chip that lost its battery (year 2000)"
+(T / "hctosys").write_text("0\n")
+assert not load(T, Clock(LAST_NIGHT - _time.monotonic()), conf=chip)["_clk"]["ok"], \
+    "a chip the kernel couldn't read: the time is the last shutdown's, not the chip's (1.2.88: 4.5 h behind, taken as right)"
+(T / "hctosys").unlink()
+assert not load(T, Clock(LAST_NIGHT - _time.monotonic()), conf=chip)["_clk"]["ok"], "no word from the kernel: not trusted"
 (T / "clock.json").unlink()
 print("2) right by: a working clock chip, the GPS (its own clock or a fix), internet time, a jump of the clock")
 

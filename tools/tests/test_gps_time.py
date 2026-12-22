@@ -90,4 +90,22 @@ assert hook_run("connectivity-change", conn="FULL") and not hook_run("connectivi
 diag = (ROOT / "bin/hu-diag.sh").read_text()
 assert "i2cdetect -y 1" in diag and "/run/headunit-clock.json" in diag and "i2c-tools" in (ROOT / "config/packages.txt").read_text()
 print("2) started at every boot; internet time asked as soon as Wi-Fi connects; diagnostics show the clock, the clock chip on I2C and what the GPS did")
+# 3) the time into the clock chip: straight through /dev/rtc0 (RTC_SET_TIME, UTC); no hwclock needed (1.2.88 crashed on
+#    the missing hwclock the first day the CarPiHAT's chip answered); a chip that won't take it never stops the service
+import importlib.util, struct as _st, calendar as _cal
+spec = importlib.util.spec_from_file_location("hgt", ROOT / "bin" / "hu-gps-time.py"); hgt = importlib.util.module_from_spec(spec); spec.loader.exec_module(hgt)
+hgt.RTC = T / "none"; assert hgt.save_rtc() is False, "no chip: nothing to save"
+hgt.RTC = T / "rtc0"; hgt.RTC.write_text("")
+seen = []; real = hgt.fcntl.ioctl
+hgt.fcntl.ioctl = lambda fd, req, data: seen.append((req, data))
+when = _cal.timegm((2026, 12, 21, 23, 43, 24, 0, 0, 0))
+assert hgt.save_rtc(when) is True and seen[0][0] == 0x4024700A
+assert _st.unpack("9i", seen[0][1])[:6] == (24, 43, 23, 21, 11, 126), _st.unpack("9i", seen[0][1])
+hgt.fcntl.ioctl = real
+path = os.environ["PATH"]; os.environ["PATH"] = str(T)                # (a plain file isn't a clock chip; no hwclock either)
+try: assert hgt.save_rtc(when) is False
+finally: os.environ["PATH"] = path
+src = (ROOT / "bin" / "hu-gps-time.py").read_text()
+assert '["hwclock", "--systohc"]' not in src.split("def save_rtc")[0] and 'shutil.which("hwclock")' in src
+print("3) the clock chip set straight through /dev/rtc0 (UTC); no chip, a chip that won't take it, or no hwclock: no crash")
 print("gps time: all tests passed")

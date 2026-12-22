@@ -124,9 +124,19 @@ PENDING_LOG = LOG_DIR / "pending.jsonl"
 _log_lock = threading.Lock()
 _clk = {"ok": False, "base": time.time() - time.monotonic(), "how": None}
 
+def rtc_set_clock():
+    """The clock chip set the clock at this start: the kernel read it at boot (/sys/class/rtc/rtc0/hctosys = 1).
+    Not just "a chip is there": 1.2.88's first evening with the CarPiHAT's chip, the kernel couldn't read it
+    ("hctosys: unable to read the hardware clock"), the Pi started from the time it last shut down (4.5 h
+    behind) - and that was taken as right, the start's events filed at lunchtime."""
+    rtc = Path(C("RTC_DEV", "/dev/rtc0"))
+    if not rtc.exists(): return False
+    try: return Path(C("RTC_HCTOSYS", f"/sys/class/rtc/{rtc.name}/hctosys")).read_text().strip() == "1"
+    except OSError: return False
+
 def clock_known():
     """How the clock is known to be right (None: not yet): a clock chip, the GPS, internet time, or a jump."""
-    if Path(C("RTC_DEV", "/dev/rtc0")).exists() and time.time() > 1_735_689_600: return "rtc"     # (a chip that lost its battery says 2000)
+    if rtc_set_clock() and time.time() > 1_735_689_600: return "rtc"     # (a chip that lost its battery says 2000)
     r = read_json(CLOCK_FILE, {}) or {}
     rx = r.get("gps_rtc") or {}
     if r.get("action") == "set" or r.get("why") == "already right": return "gps"

@@ -209,6 +209,7 @@ print("fix:", {None: "no report", 0: "none", 1: "none yet", 2: "2D", 3: "3D"}.ge
   sec "clock (time with no internet: the CarPiHAT's clock chip, then the GPS)"
   timedatectl 2>&1 | grep -E 'Local time|synchronized|NTP service|RTC time' | sed 's/^ *//'
   echo "RTC setting: $(grep -E '^RTC=' /etc/headunit/headunit.conf 2>/dev/null || echo 'RTC not set'); /dev/rtc0: $([ -e /dev/rtc0 ] && echo present || echo none)"
+  [ -e /sys/class/rtc/rtc0/hctosys ] && echo "the clock chip set the clock at this start: $([ "$(cat /sys/class/rtc/rtc0/hctosys)" = 1 ] && echo yes || echo 'no (it had no time to give: never set, or its coin cell is flat or missing)')"
   dmesg 2>/dev/null | grep -iE 'rtc' | tail -4
   echo "set from GPS: $(cat /run/headunit-clock.json 2>&1)"
   if command -v i2cdetect >/dev/null; then

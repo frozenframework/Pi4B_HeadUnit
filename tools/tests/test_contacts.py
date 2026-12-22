@@ -3,7 +3,7 @@ through BlueZ's obexd, a stand-in busctl here); only contacts with an address ar
 numbers), placed on the map with the offline address search, saved readable only by the head-unit
 user, and found by name in the map search ("sean" -> Sean's house) - also after the phone has gone,
 until Forget. A refused sync is retried later; vCards from iPhones (3.0) and older phones (2.1) read."""
-import importlib.util, json, os, socket, sqlite3, stat, subprocess, sys, tempfile, time, urllib.parse, urllib.request
+import re, importlib.util, json, os, socket, sqlite3, stat, subprocess, sys, tempfile, time, urllib.parse, urllib.request
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "bin"))
@@ -91,7 +91,8 @@ assert pull[-7:] == ["Format", "s", "vcard30", "Fields", "as", "4", "VERSION"][:
 assert any("RemoveSession" in c for c in calls) and not (T / "obexd-tmp.vcf").exists(), "session closed, phonebook file removed"
 f = store / "aabbccddeeff.json"
 assert stat.S_IMODE(f.stat().st_mode) == 0o600 and stat.S_IMODE(store.stat().st_mode) == 0o700
-saved = f.read_text(); assert "555" not in saved and "No Address" not in saved, "only names and addresses are kept"
+saved = f.read_text(); bare = re.sub(r'": [0-9.]{9,}', '": 0', saved)     # (a saved time like 1797915553.2 holds "555")
+assert "555" not in bare and "No Address" not in saved, "only names and addresses are kept"
 d = json.loads(saved); assert d["count"] == 2 and d["phone"] == "Robert's iPhone" and "lon" not in d["contacts"][1]["addresses"][0]
 sean = d["contacts"][0]["addresses"]
 assert sean[0]["found"] == "address" and abs(sean[0]["lat"] - 30.3120) < 1e-6, sean

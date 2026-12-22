@@ -24,7 +24,7 @@ Without the battery the receiver starts from a made-up date (1980, 2080 ...), wh
 Runs as root at every start (systemd/headunit-gps-time.service), for up to GIVE_UP seconds.
 The result goes to /run/headunit-clock.json (diagnostics).
 """
-import calendar, json, os, socket, subprocess, sys, time
+import calendar, fcntl, json, os, shutil, socket, struct, subprocess, sys, time
 from datetime import datetime
 from pathlib import Path
 
@@ -141,14 +141,40 @@ def offsets(seconds):
         finally:
             s.close()
 
-def set_clock(offset):
+RTC_SET_TIME = 0x4024700A          # _IOW('p', 0x0a, struct rtc_time): nine ints (linux/rtc.h)
+
+def save_rtc(now=None):
+    """The system time (UTC) into the clock chip, so the next start begins right before any fix -> True if saved.
+    Straight through the kernel's RTC interface (no hwclock: it isn't installed - util-linux-extra - and 1.2.88
+    crashed on it the first day the CarPiHAT's chip answered); hwclock only as a fallback. Never raises."""
+    if not RTC.exists(): return False
+    t = time.gmtime(time.time() if now is None else now)
+    data = struct.pack("9i", t.tm_sec, t.tm_min, t.tm_hour, t.tm_mday, t.tm_mon - 1, t.tm_year - 1900, 0, 0, 0)
+    try:
+        fd = os.open(RTC, os.O_RDONLY)
+        try: fcntl.ioctl(fd, RTC_SET_TIME, data)
+        finally: os.close(fd)
+        return True
+    except OSError as e:
+        why = e
+    if shutil.which("hwclock"):
+        try:
+            if subprocess.run(["hwclock", "--systohc", "--utc"], capture_output=True, timeout=15).returncode == 0: return True
+        except (OSError, subprocess.SubprocessError) as e:
+            why = e
+    log("couldn't save the time to the clock chip:", why)
+    return False
+
+def set_clock(offset, res=None):
     if DRY: return True
     try:
         time.clock_settime(time.CLOCK_REALTIME, time.time() + offset)
     except (OSError, PermissionError) as e:
         log("couldn't set the clock:", e); return False
-    if RTC.exists():                                         # a clock chip that works: keep it right too
-        subprocess.run(["hwclock", "--systohc"], capture_output=True, timeout=15)
+    if RTC.exists() and res is not None:                     # a clock chip: keep it right too (for the next start)
+        res["rtc_saved"] = save_rtc()
+    elif RTC.exists():
+        save_rtc()
     return True
 
 def write(res):
@@ -172,7 +198,7 @@ def main():
     elif abs(off) <= MAX_OFF:
         res["gps_rtc"] = {"action": "right", "off_s": round(off, 2)}
     else:
-        ok = set_clock(off)
+        ok = set_clock(off, res)
         res["gps_rtc"] = {"action": "set" if ok else "failed", "off_s": round(off, 1),
                           "was": datetime.fromtimestamp(time.time() - (0 if DRY else off)).strftime("%Y-%m-%d %H:%M:%S")}
     write({**res, "action": "waiting", "why": "for a fix to check it"})
@@ -185,7 +211,7 @@ def main():
             write({**res, "action": "none", "why": "internet time set the clock first"}); return
         if abs(off) <= MAX_OFF:
             write({**res, "action": "none", "why": "already right", "off_s": round(off, 2)}); return
-        ok = set_clock(off)
+        ok = set_clock(off, res)
         write({**res, "action": "set" if ok else "failed", "off_s": round(off, 1),
                "was": datetime.fromtimestamp(time.time() - (0 if DRY else off)).strftime("%Y-%m-%d %H:%M:%S"),
                "dry": DRY or None})

@@ -2,7 +2,7 @@
 following the car along a stage and calling the notes in time, the TSD timing (apps/nav/track-core.js in node), TSD
 route files (bin/hu_track.py parse_tsd, tools/push-tsd.py), the voice commands, and the bridge: stages from a line,
 grades changed, voice notes recorded on a recce and moved with the stage's line, sessions in each mode."""
-import json, math, os, shutil, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request, wave
+import re, json, math, os, shutil, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request, wave
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "bin"))
@@ -229,6 +229,7 @@ try:
     # deleting a stage takes its voice notes with it
     assert call("/api/track", {"op": "stage_delete", "id": sid})["ok"] and not clip.exists() and len(call("/api/track?stages=1")["stages"]) == 1
     logs = "".join(p.read_text() for p in (T / "usage").glob("*.jsonl"))
+    logs = re.sub(r'"(t|mono)": [0-9.]+', '"\\1": 0', logs)          # (a time like 1797913030.31 holds "30.3")
     assert '"stage"' in logs and '"voice_note"' in logs and "30.3" not in logs and "-95.4" not in logs, "no positions in the log"
 finally:
     b.terminate(); b.wait(5)
