@@ -57,4 +57,29 @@ conf.write_text("FAN=1\nFAN_GPIO=13\n"); subprocess.run(["bash", str(st_d / "47-
 assert "dtoverlay=pwm,pin=13,func=4" in (boot / "config.txt").read_text()
 assert "cooling fan" in (ROOT / "bin/hu-diag.sh").read_text() and "`47-fan`" in (ROOT / "README.md").read_text()
 print("4) setup: the pwm overlay for the fan's pin once, the service on; FAN=0 takes both away")
+# 5) the tach is sampled, not watched: 2 s every FAN_TACH_EVERY (30) s, then the pin is let go - a watched pin keeps
+#    lgpio's alert thread waking 2000 times a second (3-5 % of a core on the Miata); a stall still shows within 60 s
+import os
+os.environ["GPIOZERO_PIN_FACTORY"] = "mock"
+from gpiozero import Device, DigitalInputDevice
+from gpiozero.pins.mock import MockFactory
+Device.pin_factory = MockFactory(); pin = Device.pin_factory.pin(6); opened = []
+def make():
+    d = DigitalInputDevice(6, pull_up=True); opened.append(d); return d
+def window(sec):                                         # a 1500 rpm fan: 50 pulses a second, while the pin is watched
+    assert opened[-1].pin.when_changed is not None
+    for _ in range(int(50 * sec)): pin.drive_low(); pin.drive_high()
+t = F.Tach(6, device=make, sleep=window)
+assert opened[0].closed, "opened once at the start to check the pin, then let go"
+assert t.rpm() == 1500 and t.seen and opened[-1].closed, "counted during the window; the pin let go after"
+assert all(d.closed for d in opened)
+calls = []
+class T2:
+    seen = True
+    def rpm(s): calls.append(clock.t); return 0
+clock.t = 0.0
+F.run({}, P(), T2(), temp=lambda: 60, sleep=sleep, clock=clock, status=str(st), loops=14)     # 70 s, every 5 s
+assert calls == [0.0, 30.0, 60.0], calls
+assert json.loads(st.read_text())["ok"] is False, "a fan asked to turn that reads 0 is still reported after 60 s"
+print("5) the tach sampled 2 s every 30 s (the pin let go between); a stalled fan still reported after 60 s")
 print("fan: all tests passed")

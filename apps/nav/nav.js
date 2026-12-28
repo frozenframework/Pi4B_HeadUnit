@@ -633,7 +633,23 @@ function followCamera(s, dt, moved) {
   sm.camErr = [sm.camErr[0] * ke, sm.camErr[1] * ke];
   if (Math.abs(sm.camErr[0]) + Math.abs(sm.camErr[1]) < 1e-7) sm.camErr = [0, 0];
   if (!moved && JSON.stringify(c) === before && !sm.camErr[0] && !sm.camErr[1]) return;   // nothing changed: let the map rest
-  m.jumpTo({ center: [s.pos[0] + sm.camErr[0], s.pos[1] + sm.camErr[1]], zoom: c.zoom, pitch: c.pitch, bearing: c.bearing, padding: c.padding });
+  const next = { center: [s.pos[0] + sm.camErr[0], s.pos[1] + sm.camErr[1]], zoom: c.zoom, pitch: c.pitch, bearing: c.bearing, padding: c.padding };
+  const now = { center: m.getCenter().toArray(), zoom: m.getZoom(), pitch: m.getPitch(), bearing: m.getBearing(), padding: m.getPadding() };
+  if (!camChanged(now, next)) return;                    // only the eases' invisible tails: the map rests (no redraw)
+  m.jumpTo({ ...next, padding: { ...next.padding } });   // (a copy: the map keeps and changes what it's given)
+}
+// The camera is moved only when the change would show: a few centimetres on the ground, a thousandth of a zoom
+// step, a hundredth of a degree, a quarter pixel of padding. The eases above approach their target forever, and
+// moving the camera makes the map draw again: parked or stopped at a light the map was redrawn ~60 times a
+// second for changes nobody could see (1.2.91 and before) - the Pi's GPU busy for nothing, heat, and less for
+// CarPlay. While moving, every frame's change is far above these.
+const CAM_EPS = { deg: 3e-7, zoom: 1e-3, angle: 0.01, pad: 0.25 };
+function camChanged(a, b) {
+  if (!a) return true;
+  if (Math.abs(a.center[0] - b.center[0]) > CAM_EPS.deg || Math.abs(a.center[1] - b.center[1]) > CAM_EPS.deg) return true;
+  if (Math.abs(a.zoom - b.zoom) > CAM_EPS.zoom || Math.abs(a.pitch - b.pitch) > CAM_EPS.angle) return true;
+  if (Math.abs(angleDiff(a.bearing, b.bearing)) > CAM_EPS.angle) return true;
+  return ['left', 'right', 'top', 'bottom'].some(k => Math.abs((a.padding[k] || 0) - (b.padding[k] || 0)) > CAM_EPS.pad);
 }
 
 // Two ways to look at the road (the view button, top left; Settings > Driving > Map view):

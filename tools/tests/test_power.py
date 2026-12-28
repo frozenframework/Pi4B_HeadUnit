@@ -1,6 +1,6 @@
 import importlib.util, os, sys
 os.environ["GPIOZERO_PIN_FACTORY"] = "mock"
-from gpiozero import Device, DigitalInputDevice, OutputDevice
+from gpiozero import Device, DigitalInputDevice, InputDevice, OutputDevice
 from gpiozero.pins.mock import MockFactory
 Device.pin_factory = MockFactory()
 spec = importlib.util.spec_from_file_location("hp", __import__("os").path.join(__import__("os").path.dirname(__file__), "..", "..", "bin", "hu-power.py")); hp = importlib.util.module_from_spec(spec); spec.loader.exec_module(hp)
@@ -88,4 +88,18 @@ pin.drive_high()
 for t in range(400, 460): pm.tick(t)
 assert calls == ["off", "off"]
 pm.tick(460); assert calls == ["off", "off", "off"], "the next key-off counts down again"
-print("power manager: all 7 scenarios pass (screen-on output, dash-light wire seen, a shutdown that didn't happen)")
+# 8) the inputs are read, not watched: a watched pin (DigitalInputDevice) starts lgpio's alert thread, which wakes
+#    2000 times a second - 4-6 % of a core on the Miata for nothing (tick() reads them twice a second anyway)
+src = open(spec.origin).read(); main_src = "\n".join(l.split("#")[0] for l in src[src.index("def main():"):].splitlines())
+assert "DigitalInputDevice" not in main_src and main_src.count("InputDevice(") == 3 and "bounce_time" not in main_src
+Device.pin_factory.reset()
+key = InputDevice(12, pull_up=False); Device.pin_factory.pin(12).drive_high()
+assert key.is_active and key.pin.when_changed is None, "CarPiHAT: high = key on; nothing watching the pin"
+diy = InputDevice(3, pull_up=True); Device.pin_factory.pin(3).drive_low()
+assert diy.is_active, "DIY optocoupler: low = key on (as before)"
+pm = hp.PowerManager({"SHUTDOWN_DELAY": "20"}, key, None, None, shutdown=lambda: calls.append("off"), now=0); calls = []
+pm.tick(1); Device.pin_factory.pin(12).drive_low()
+for t in range(2, 22): pm.tick(t)
+assert calls == [] and pm.armed
+pm.tick(22); assert calls == ["off"], "the same countdown with a read-only input"
+print("power manager: all 8 scenarios pass (screen-on output, dash-light wire seen, a shutdown that didn't happen, inputs read not watched)")

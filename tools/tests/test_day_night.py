@@ -71,6 +71,18 @@ try:
     s = call("/api/settings", {"dayNight": False, "theme": "street-heat"})
     time.sleep(1); assert call("/api/settings")["theme"] == "street-heat"
     print("5) switched off: one skin again, nothing changes it")
+    # 5b) one rule for "night" (screen dimmer, the map's shade for light skins, Settings > Display): the dash-light
+    #     wire once it has been seen working, before that the sun - the map's shade used to go by the wire alone
+    call("/api/settings", {"lastPos": [night_lon, 0.0]}); assert call("/api/sun")["night"]
+    st = T / "state.json"
+    st.write_text(json.dumps({"illum": False, "illum_seen": False})); assert call("/api/status")["night"] is True, "no wire yet: the sun"
+    st.write_text(json.dumps({"illum": False, "illum_seen": True})); assert call("/api/status")["night"] is False, "the wire works: lights off"
+    st.write_text(json.dumps({"illum": True, "illum_seen": True})); assert call("/api/status")["night"] is True
+    call("/api/settings", {"lastPos": [day_lon, 0.0]}); st.write_text(json.dumps({"illum": False, "illum_seen": False}))
+    assert call("/api/status")["night"] is False, "no wire, daylight"
+    (T / "user" / "display-status.json").write_text(json.dumps({"night": True, "from": "sun", "applied": 45}))
+    d = call("/api/display/status"); assert d["night"] is True and d["from"] == "sun", "the dimmer's own verdict shown, not replaced"
+    print("5b) night: the dash-light wire once seen working, else the sun - the same for the dimmer, the map's shade and Settings")
 finally:
     b.terminate(); b.wait(5)
 

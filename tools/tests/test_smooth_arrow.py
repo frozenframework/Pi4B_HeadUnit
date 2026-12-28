@@ -6,13 +6,31 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 nav = (ROOT / "apps/nav/nav.js").read_text()
 
-assert "requestAnimationFrame(frame)" in nav and "m.jumpTo({ center: [s.pos[0] + sm.camErr[0]" in nav
+assert "requestAnimationFrame(frame)" in nav and "const next = { center: [s.pos[0] + sm.camErr[0]" in nav and "m.jumpTo({ ...next" in nav
 assert "easing: (x) => x" not in nav, "no separate once-a-second camera glide any more"
 assert "if (!fuelTimer) fuelTimer = setTimeout" in nav, "map moving every frame must not starve the fuel / camera refresh"
 print("1) one frame loop moves the arrow and the camera together")
 
 if not shutil.which("node"):
-    print("2) skipped (needs node)"); print("smooth arrow: all tests passed"); sys.exit(0)
+    print("2) skipped (needs node)"); 
+# 3) the map rests when the camera wouldn't visibly move: the eases' endless tails (fractions of a millimetre, a
+#    thousandth of a pixel) no longer redraw the map ~60 times a second while parked - only a real change does
+assert "if (!camChanged(now, next)) return;" in nav and "padding: { ...next.padding }" in nav
+cam = re.search(r"(const CAM_EPS = .*?\nfunction camChanged\(.*?\n}\n)", nav, re.S).group(1)
+js = "function angleDiff(a, b) { return ((a - b + 540) % 360) - 180; }\n" + cam + r"""
+const base = { center: [-95.45, 30.3], zoom: 16.4, pitch: 58, bearing: 359.995, padding: { left: 340, right: 80, top: 60, bottom: 0 } };
+const w = (o) => ({ ...base, ...o, padding: { ...base.padding, ...(o.padding || {}) } });
+console.log(JSON.stringify({
+  tiny: camChanged(base, w({ center: [-95.45, 30.3000000025], zoom: 16.4000041, bearing: 0.004, padding: { top: 59.9988 } })),   // 0.3 mm...
+  none: camChanged(base, base), first: camChanged(null, base),
+  drive: camChanged(base, w({ center: [-95.45, 30.300005] })),          // 0.5 m: one frame at 30 m/s
+  zoom: camChanged(base, w({ zoom: 16.41 })), turn: camChanged(base, w({ bearing: 0.2 })), pad: camChanged(base, w({ padding: { left: 330 } })),
+}));
+"""
+o = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
+assert o == {"tiny": False, "none": False, "first": True, "drive": True, "zoom": True, "turn": True, "pad": True}, o
+print("3) the map rests when the camera wouldn't visibly move (parked: no more redrawing ~60 times a second); any real move still moves it")
+print("smooth arrow: all tests passed"); sys.exit(0)
 geo = re.search(r"(const R = .*?\nfunction bearing\(.*?\n}\n)", nav, re.S).group(1)
 block = re.search(r"(const FADE = .*?)\nfunction frame\(", nav, re.S).group(1)
 js = geo + block + r"""
@@ -47,4 +65,22 @@ assert o["snap"] < 0.01 and o["headSnap"] < 0.01, ("a new fix must not snap the 
 assert o["faded"] < 0.4 and o["headFaded"] < 0.7, o          # (3 m and 10 degrees, a second later)
 assert o["parked"] < 0.01 and o["teleport"] < 0.01, o
 print("2) rolls forward between fixes (and stops if they stop), fades corrections in, holds still when parked, jumps when far")
+
+# 3) the map rests when the camera wouldn't visibly move: the eases' endless tails (fractions of a millimetre, a
+#    thousandth of a pixel) no longer redraw the map ~60 times a second while parked - only a real change does
+assert "if (!camChanged(now, next)) return;" in nav and "padding: { ...next.padding }" in nav
+cam = re.search(r"(const CAM_EPS = .*?\nfunction camChanged\(.*?\n}\n)", nav, re.S).group(1)
+js = "function angleDiff(a, b) { return ((a - b + 540) % 360) - 180; }\n" + cam + r"""
+const base = { center: [-95.45, 30.3], zoom: 16.4, pitch: 58, bearing: 359.995, padding: { left: 340, right: 80, top: 60, bottom: 0 } };
+const w = (o) => ({ ...base, ...o, padding: { ...base.padding, ...(o.padding || {}) } });
+console.log(JSON.stringify({
+  tiny: camChanged(base, w({ center: [-95.45, 30.3000000025], zoom: 16.4000041, bearing: 0.004, padding: { top: 59.9988 } })),   // 0.3 mm...
+  none: camChanged(base, base), first: camChanged(null, base),
+  drive: camChanged(base, w({ center: [-95.45, 30.300005] })),          // 0.5 m: one frame at 30 m/s
+  zoom: camChanged(base, w({ zoom: 16.41 })), turn: camChanged(base, w({ bearing: 0.2 })), pad: camChanged(base, w({ padding: { left: 330 } })),
+}));
+"""
+o = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
+assert o == {"tiny": False, "none": False, "first": True, "drive": True, "zoom": True, "turn": True, "pad": True}, o
+print("3) the map rests when the camera wouldn't visibly move (parked: no more redrawing ~60 times a second); any real move still moves it")
 print("smooth arrow: all tests passed")

@@ -1863,6 +1863,17 @@ async def day_night_watch():
             log.warning("day/night skins: %s", e)
         await asyncio.sleep(30)
 
+def night_now():
+    """(night, from) - the one rule for the screen dimmer (bin/hu-dimmer.py night_now), the map's "Dim light skins
+    at night" shade and Settings > Display: the dash-light wire once it has been seen working, before that the
+    sun. (Until 1.2.91 the map's shade went by the wire alone, so before the CarPiHAT it never came on, and
+    Settings showed the wire while the dimmer had dimmed for the sun.)"""
+    st = read_json(STATE_FILE, {})
+    if st.get("illum_seen"): return bool(st.get("illum", False)), "lights"
+    try: sun = sun_info()
+    except Exception: return False, "none"
+    return bool(sun["night"]) and sun["clock_ok"], "sun"
+
 async def sun_api(request):
     return web.json_response(await asyncio.get_running_loop().run_in_executor(None, sun_info))
 
@@ -2237,7 +2248,7 @@ async def status(request):
                  "routingPrep": read_json(ROUTING_STATUS, {}) if ROUTING_TAR.exists() else {}},
         "gps": {**gps.info(), "plugged": usb_gps_plugged(C("SYS_USB", "/sys/bus/usb/devices")),
                 "setup": gps_setup()}, "power": st, "radio": radio.status(), "sources": sources(), "theme": settings().get("theme"),
-        "vehicle": C("VEHICLE_NAME", ""), "fuel": FUEL_TYPE, "night": st.get("illum", False), "version": VERSION,
+        "vehicle": C("VEHICLE_NAME", ""), "fuel": FUEL_TYPE, "night": night_now()[0], "version": VERSION,
         "dayNight": settings().get("dayNight", False), "contactsSync": contacts_sync_now(), "uploads": _up["waiting"],
         "audio": {"lead": round(router.lead, 2) if AUDIO_ROUTE else 0, "bt": _bt["route"].get("bt", [])}})
 
@@ -2494,7 +2505,8 @@ async def update_check(request):
 
 async def display_status(request):
     st = read_json(USER_DIR / "display-status.json", {})
-    st["night"] = read_json(STATE_FILE, {}).get("illum", False)
+    if "night" not in st:                                    # (the dimmer's own verdict, when it has given one)
+        st["night"], st["from"] = night_now()
     st["settings"] = {**DEFAULT_SETTINGS["display"], **settings().get("display", {})}
     return web.json_response(st)
 

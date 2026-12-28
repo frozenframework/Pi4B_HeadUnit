@@ -62,17 +62,27 @@ class PWM:
         self._w("duty_cycle", str(int(PERIOD_NS * max(0, min(100, pct)) / 100)))
 
 class Tach:
-    """Counts the fan's tach pulses on a GPIO with the pull-up on (one edge per pulse)."""
-    def __init__(self, gpio):
-        from gpiozero import DigitalInputDevice
-        self.n = 0; self.at = time.monotonic(); self.seen = False
-        self.dev = DigitalInputDevice(gpio, pull_up=True)
-        self.dev.when_deactivated = self._tick
-    def _tick(self): self.n += 1
+    """Counts the fan's tach pulses on a GPIO with the pull-up on (one edge per pulse) - for WINDOW s at a time,
+    then lets the pin go. Watching a pin starts lgpio's alert thread, which wakes 2000 times a second (a 0.5 ms
+    poll) for as long as any pin is watched: watched all the time, that was 3-5 % of a core on the Miata
+    (diagnostics, Dec 2026) - for a reading that's only needed every FAN_TACH_EVERY s. With no pin watched the
+    thread sleeps."""
+    WINDOW = 2.0
+    def __init__(self, gpio, window=None, device=None, sleep=time.sleep):
+        if device is None:
+            from gpiozero import DigitalInputDevice
+            device = lambda: DigitalInputDevice(gpio, pull_up=True)
+        self.make, self.window, self.sleep, self.seen = device, window or self.WINDOW, sleep, False
+        self.make().close()                               # (a pin that can't be used: said at the start, not later)
     def rpm(self):
-        now = time.monotonic(); n, self.n = self.n, 0; dt = now - self.at; self.at = now
-        if n: self.seen = True
-        return round(n / 2 / dt * 60) if dt > 0 else 0
+        n = [0]; dev = self.make()
+        try:
+            dev.when_deactivated = lambda: n.__setitem__(0, n[0] + 1)
+            self.sleep(self.window)
+        finally:
+            dev.close()
+        if n[0]: self.seen = True
+        return round(n[0] / 2 / self.window * 60)
 
 def read_temp(path="/sys/class/thermal/thermal_zone0/temp"):
     try: return int(Path(path).read_text().strip()) / 1000
@@ -86,17 +96,19 @@ def write_status(path, data):
 def run(conf, pwm, tach=None, temp=read_temp, sleep=time.sleep, clock=time.monotonic, status="/run/headunit-fan.json", loops=None):
     lo, hi = float(conf.get("FAN_START_AT", 50)), float(conf.get("FAN_FULL_AT", 70))
     minimum = int(conf.get("FAN_MIN", 30)); every = float(conf.get("FAN_EVERY", 5))
-    duty, stalled_since, i = None, None, 0
+    tach_every = float(conf.get("FAN_TACH_EVERY", 30))       # (a stall is reported after 60 s: two readings)
+    duty, stalled_since, i, rpm, tach_at = None, None, 0, None, None
     while loops is None or i < loops:
         i += 1
         t = temp(); want = curve(t, lo, hi, minimum)
         if duty is None or abs(want - duty) >= 3 or want in (minimum, 100) and want != duty:
             pwm.set(want); duty = want
-        rpm = tach.rpm() if tach else None
+        if tach and (tach_at is None or clock() - tach_at >= tach_every - 0.01):
+            rpm = tach.rpm(); tach_at = clock()
         seen = bool(tach and getattr(tach, "seen", True))    # (a tach that never pulsed: no fan wired, or no tach wire)
-        if seen and duty >= 30 and rpm == 0: stalled_since = stalled_since or clock()
+        if seen and duty >= 30 and rpm == 0: stalled_since = clock() if stalled_since is None else stalled_since
         else: stalled_since = None
-        ok = None if not seen else not (stalled_since and clock() - stalled_since > 60)
+        ok = None if not seen else not (stalled_since is not None and clock() - stalled_since > 60)
         why = "not spinning (check its 12 V, ground and tach wire)" if ok is False else \
               "no fan seen on the tach wire (none wired, or its green wire isn't connected)" if tach and not seen else None
         write_status(status, {"temp": t, "duty": duty, "rpm": rpm, "ok": ok, "at": int(time.time()), "why": why})

@@ -102,7 +102,11 @@ class PowerManager:
 def main():
     C = load_conf()
     state = Path("/run/headunit/state.json"); state.parent.mkdir(parents=True, exist_ok=True)
-    from gpiozero import DigitalInputDevice, OutputDevice
+    # Plain reads, not pin watching: tick() reads the inputs twice a second anyway, and a watched pin
+    # (gpiozero's DigitalInputDevice) starts lgpio's alert thread, which wakes 2000 times a second (a 0.5 ms
+    # poll) for nothing - 4-6 % of a core on the Miata (diagnostics, Dec 2026). A one-tick glitch can't do
+    # anything: a shutdown needs SHUTDOWN_DELAY s of key-off, the amp AMP_ON_DELAY s of key-on.
+    from gpiozero import InputDevice, OutputDevice
     # the screen-on output first of all, so the screen comes on as early as possible in the start
     screen = OutputDevice(int(C["SCREEN_GPIO"]), active_high=C.get("SCREEN_ACTIVE", "high") != "low", initial_value=True) \
         if C.get("SCREEN_GPIO") else None
@@ -112,14 +116,14 @@ def main():
         print("power management disabled (bench mode)")
         while True: time.sleep(3600)                      # (holds the screen output; Restart=always would restart an exit every 2 s)
     low = lambda key: C.get(key, "low") != "high"     # DIY optocouplers pull low; CarPiHAT inputs drive high
-    acc = DigitalInputDevice(int(C.get("ACC_GPIO", 3)), pull_up=low("ACC_ACTIVE"), bounce_time=0.05)
-    illum = DigitalInputDevice(int(C["ILLUM_GPIO"]), pull_up=low("ILLUM_ACTIVE"), bounce_time=0.2) if C.get("ILLUM_GPIO") else None
+    acc = InputDevice(int(C.get("ACC_GPIO", 3)), pull_up=low("ACC_ACTIVE"))
+    illum = InputDevice(int(C["ILLUM_GPIO"]), pull_up=low("ILLUM_ACTIVE")) if C.get("ILLUM_GPIO") else None
     amp = OutputDevice(int(C["AMP_GPIO"]), active_high=True, initial_value=False) if C.get("AMP_GPIO") else None
     reverse = camera = None
     if C.get("CAMERA") == "1" and C.get("REVERSE_GPIO"):
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         from hu_hudiy_api import HudiyLink
-        reverse = DigitalInputDevice(int(C["REVERSE_GPIO"]), pull_up=low("REVERSE_ACTIVE"), bounce_time=0.1)
+        reverse = InputDevice(int(C["REVERSE_GPIO"]), pull_up=low("REVERSE_ACTIVE"))
         link = HudiyLink("headunit-power", port=int(C.get("HUDIY_API_PORT", 44405)))
         camera = link.set_reverse
     pm = PowerManager(C, acc, illum, amp, state_file=state, reverse=reverse, camera=camera, screen=screen)
