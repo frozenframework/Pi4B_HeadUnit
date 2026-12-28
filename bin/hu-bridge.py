@@ -376,6 +376,26 @@ async def gps_log():
               eph=f.get("eph") and round(f["eph"]), speed=f.get("speed") and round(f["speed"]), blips=blips, **({"ant": ant} if ant else {}),
               **({"gmax": gmax} if gmax else {}))
 
+# The Pi's temperature every 5 minutes (bin/hu_temp.py): now, the highest of those 5 minutes (read every 30 s),
+# the fan's speed, the car's speed, and the Pi's heat-limit / undervoltage flags when set - so a bundle shows how
+# hot it got through each drive, not just when the bundle was made.
+import hu_temp
+async def temp_log():
+    every, step = float(C("TEMP_EVERY", str(hu_temp.EVERY))), float(C("TEMP_SAMPLE", str(hu_temp.SAMPLE)))
+    thermal, loop, tl = C("THERMAL_FILE", hu_temp.THERMAL), asyncio.get_running_loop(), hu_temp.TempLog()
+    def throttled():
+        try: return subprocess.run(["vcgencmd", "get_throttled"], capture_output=True, text=True, timeout=5).stdout.strip() or None
+        except (OSError, subprocess.SubprocessError): return None
+    while True:
+        last = time.monotonic()
+        while time.monotonic() - last < every - 0.01:
+            await asyncio.sleep(min(step, every))
+            tl.sample(hu_temp.read_temp(thermal))
+        sp = gps.fix.get("speed") if (gps.fix.get("mode") or 0) >= 2 else None
+        rec = tl.take(hu_temp.read_temp(thermal), fan=hu_temp.fan_duty(C("FAN_STATUS", "/run/headunit-fan.json")),
+                      speed=sp, throttled=await loop.run_in_executor(None, throttled))
+        if rec: usage("temp", **rec)
+
 async def gps_stream(request):
     resp = web.StreamResponse(headers={"Content-Type": "text/event-stream", "Cache-Control": "no-cache"})
     await resp.prepare(request)
@@ -2579,6 +2599,7 @@ async def on_start(app):
     app["clock"] = asyncio.create_task(clock_watch())
     app["gps"] = asyncio.create_task(gps.run())
     app["gpslog"] = asyncio.create_task(gps_log())
+    app["templog"] = asyncio.create_task(temp_log())
     app["media"] = asyncio.create_task(media_watch(app))
     app["export"] = asyncio.create_task(export_watch(app))
     app["daynight"] = asyncio.create_task(day_night_watch())

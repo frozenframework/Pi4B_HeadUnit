@@ -222,6 +222,8 @@ for line in sys.stdin:
 print("fix:", {None: "no report", 0: "none", 1: "none yet", 2: "2D", 3: "3D"}.get(mode, mode))' 2>&1 | sort -u | head -12
   echo "satellite systems set: $(cat /run/headunit-gps.json 2>&1)"
   journalctl -b --no-pager -u gpsd -u 'gpsdctl@*' -u 'headunit-gps-setup@*' -n 30 2>&1 | tail -30
+  sec "temperature through the drives (every 5 min in the usage log, bin/hu_temp.py; the Pi slows down at 80-85 C)"
+  UL=$(conf USAGE_LOG_DIR); python3 /opt/headunit/bin/hu_temp.py summary "${UL:-$H/headunit-data/usage}" 2>&1 | tail -8
   sec "cooling fan (bin/hu-fan.py)"; systemctl is-active headunit-fan.service 2>&1; cat /run/headunit-fan.json 2>/dev/null || echo "(no fan status)"
   grep -h "headunit:fan" -A1 /boot/firmware/config.txt 2>/dev/null | head -2; ls /sys/class/pwm/ 2>/dev/null | tr '\n' ' '; echo
   journalctl -b -u headunit-fan --no-pager -n 5 2>&1

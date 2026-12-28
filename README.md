@@ -598,7 +598,8 @@ then `python cad/make_drawings.py` (needs `pip install cadquery ezdxf matplotlib
 ## 5. Test drives and tuning
 
 Everything is logged to `~/headunit-data/usage/*.jsonl`: taps, routes, reroutes, skin changes,
-map frame rate, errors, and power events. To collect the logs, plug in a USB stick **named
+map frame rate, errors, and power events, plus the Pi's **temperature every 5 minutes** (the highest of
+those minutes, read every 30 s, with the fan's speed; the diagnostics report sums it up per day). To collect the logs, plug in a USB stick **named
 HUEXPORT**; the logs copy onto it within a few seconds. Wait 10 seconds before you unplug it.
 
 Bench-test the navigation without driving: open
