@@ -5,10 +5,12 @@
 #guide { position: absolute; left: 10px; top: 10px; bottom: 10px; width: 330px; z-index: 5; padding: 14px 16px;
   display: flex; flex-direction: column; gap: 10px; }
 #guide .man { display: flex; gap: 12px; align-items: center; }
+#manIcon { flex: none; }
+#guide .man > div:not(#manIcon) { flex: 1; min-width: 0; }   /* (the text column never wider than the panel: a long sign name wraps) */
 #manIcon svg { width: 84px; height: 84px; stroke: var(--accent); fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round;
   filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 60%, transparent)); }
 #manDist { font-size: 46px; font-weight: 700; line-height: 1; color: var(--accent); }
-#manText { font-size: 22px; line-height: 1.15; max-height: 78px; overflow: hidden; }
+#manText { font-size: 22px; line-height: 1.15; max-height: 102px; overflow: hidden; overflow-wrap: anywhere; }   /* (4 lines) */
 #thenRow { font-size: 18px; min-height: 22px; }
 #guide .eta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: auto; text-align: center; }
 #guide .eta > div > div:first-child { font-size: 24px; font-weight: 700; white-space: nowrap; }
@@ -27,7 +29,7 @@ body.navigating #gpsChip { left: 352px; }
 #speedo.over #speed { color: var(--warn); }
 #speedo.over #speedLimit { border-color: var(--warn); box-shadow: 0 0 0 2px var(--warn); }
 body.focus #contactsChip { display: none !important; }
-body.focus #manText { font-size: 26px; max-height: 92px; }
+body.focus #manText { font-size: 26px; max-height: 120px; }
 body.focus #thenRow { font-size: 20px; }
 body.focus #nowPlaying button { width: 64px; height: 64px; }
 body.navigating #speedo { left: 352px; }

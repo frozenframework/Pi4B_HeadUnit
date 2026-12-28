@@ -1118,7 +1118,7 @@ function guide() {
   const toNext = Math.max(0, rt.cum[next.begin] - along);
   $('manIcon').innerHTML = manIcon(next);
   $('manDist').textContent = fmtDist(toNext, state.units);
-  $('manText').textContent = phrase(next);
+  showManText(phrase(next));
   // (focus mode: the turn after the next one, further out - one glance, two turns)
   $('thenRow').textContent = then && toNext < (state.focus ? 1600 : 600) ? t('nav.then', { text: phrase(then) }) : (next.streets[0] ? t('nav.on_street', { street: next.streets[0] }) : '');
   const base = rt.summary.time * (remaining / (total || 1)); state.etaBase = base;
@@ -1143,6 +1143,19 @@ function guide() {
   if (state.prepIdx !== ni) { state.prepIdx = ni; prepareAhead(rt, ni); }
   // the line behind the car trimmed every few points passed (not only on every 5th point: a fix can skip past it)
   if (Math.abs(best.i - (state.routeDrawn ?? -1e9)) >= 5) { state.routeDrawn = best.i; refreshRoute(); }
+}
+
+// The instruction in the guide panel: a long sign ("Riverside/Crockett/Grapeland") may break after each slash
+// (it's one word to the browser, and it pushed the text past the panel's edge, under the camera button), and
+// a text that still needs more lines than the box holds steps its size down until it fits (not below 16 px)
+// instead of being cut off. Only when the text, or focus mode, changes.
+function showManText(text) {
+  const el = $('manText'), key = `${text}|${state.focus ? 1 : 0}`;
+  if (el.dataset.fit === key) return;
+  el.dataset.fit = key; el.style.fontSize = '';
+  el.textContent = text.replace(/\//g, '/\u200b');
+  let px = parseFloat(getComputedStyle(el).fontSize) || 22;
+  while (el.scrollHeight > el.clientHeight + 1 && px > 16) { px -= 1; el.style.fontSize = px + 'px'; }
 }
 
 // What's said for a maneuver: a heads-up at a set distance ("In half a mile, ...": the same words every time,

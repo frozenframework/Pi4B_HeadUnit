@@ -42,7 +42,8 @@ hw_n = [node(p) for p in hw]
 ramp_n = [hw_n[K - 2]] + [node(p) for p in ramp]
 east_n = [ramp_n[-1]] + [node(p) for p in east]
 w.add_way(W(id=1, nodes=hw_n, tags={"highway": "motorway", "name": "I-45", "ref": "I 45", "oneway": "yes", "maxspeed": "70 mph"}))
-w.add_way(W(id=2, nodes=ramp_n, tags={"highway": "motorway_link", "oneway": "yes", "destination": "Crockett", "junction:ref": "113"}))
+w.add_way(W(id=2, nodes=ramp_n, tags={"highway": "motorway_link", "oneway": "yes", "destination": "Riverside;Crockett;Grapeland",
+                                     "destination:ref": "TX 19", "junction:ref": "113"}))      # (the real sign: a long instruction)
 w.add_way(W(id=3, nodes=east_n, tags={"highway": "primary", "name": "TX 19", "ref": "TX 19", "maxspeed": "65 mph"}))
 w.close()
 tiles = T / "tiles"; tiles.mkdir()
@@ -107,7 +108,9 @@ const { chromium } = require('playwright'); const fs = require('fs');
   while (Date.now() - t0 < secs * 1000) {
     rows.push(await p.evaluate(() => ({ man: document.getElementById('manDist').textContent, text: document.getElementById('manText').textContent,
       left: document.getElementById('etaLeft').textContent, dist: document.getElementById('etaDist').textContent,
-      speed: document.getElementById('speed').textContent, on: !document.getElementById('guide').classList.contains('hidden') })));
+      speed: document.getElementById('speed').textContent, on: !document.getElementById('guide').classList.contains('hidden'),
+      inside: (() => { const g = document.getElementById('guide').getBoundingClientRect(), t = document.getElementById('manText');
+        return t.getBoundingClientRect().right <= g.right + 0.5 && t.scrollHeight <= t.clientHeight + 1; })() })));
     await p.waitForTimeout(3000);
   }
   console.log(JSON.stringify({ rows, errs })); await b.close();
@@ -142,5 +145,9 @@ assert len(first) >= 2 and all(b < a for a, b in zip(first, first[1:])), f"the d
 assert any("113" not in r["text"] for r in moving), "past the exit: the next instruction"
 print(f"2) the miles left drop at every look ({moving[0]['dist']} -> {moving[-1]['dist']}), the distance to exit 113 too; then the next instruction")
 assert not rows[-1]["on"], "arrived: the route ends"
-print("3) at the destination the route ends")
+bad = [r["text"] for r in moving if not r["inside"]]
+assert not bad, f"the instruction past the guide panel's edge, or cut off: {bad[:2]}"
+assert any("Riverside/" in r["text"] for r in moving), [r["text"] for r in moving][:3]
+print("3) the long sign (exit 113 onto TX 19 toward Riverside/Crockett/Grapeland) stays inside the guide panel, whole")
+print("4) at the destination the route ends")
 print("drive: all tests passed")
