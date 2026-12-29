@@ -11,7 +11,8 @@
   filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 60%, transparent)); }
 #manDist { font-size: 46px; font-weight: 700; line-height: 1; color: var(--accent); }
 #manText { font-size: 22px; line-height: 1.15; max-height: 102px; overflow: hidden; overflow-wrap: anywhere; }   /* (4 lines) */
-#thenRow { font-size: 18px; min-height: 22px; }
+#thenRow { font-size: 18px; min-height: 22px; white-space: nowrap; overflow: hidden; }   /* (one line: a long one scrolls, nav.js showThenText) */
+#thenRow > span { display: inline-block; will-change: transform; }
 #guide .eta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: auto; text-align: center; }
 #guide .eta > div > div:first-child { font-size: 24px; font-weight: 700; white-space: nowrap; }
 #guide .lbl { font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }

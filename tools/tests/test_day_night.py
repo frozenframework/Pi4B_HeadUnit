@@ -83,6 +83,18 @@ try:
     (T / "user" / "display-status.json").write_text(json.dumps({"night": True, "from": "sun", "applied": 45}))
     d = call("/api/display/status"); assert d["night"] is True and d["from"] == "sun", "the dimmer's own verdict shown, not replaced"
     print("5b) night: the dash-light wire once seen working, else the sun - the same for the dimmer, the map's shade and Settings")
+    # 5c) the map's extra shade for light skins only when the screen dimmer isn't already dimming for the night -
+    #     with both, the map came out darker than the menus (headlights on, day skin: Miata, Dec 28)
+    st.write_text(json.dumps({"illum": True, "illum_seen": True}))
+    call("/api/settings", {"nightAuto": True, "display": {"auto": True}})
+    assert call("/api/status")["night"] is True and call("/api/status")["mapShade"] is False, "auto-dim on: the dimmer dims it all, no extra shade"
+    call("/api/settings", {"display": {"auto": False}}); assert call("/api/status")["mapShade"] is True, "fixed brightness: the shade stops a glaring map"
+    call("/api/settings", {"nightAuto": False}); assert call("/api/status")["mapShade"] is False, "switched off"
+    call("/api/settings", {"nightAuto": True}); st.write_text(json.dumps({"illum": False, "illum_seen": True}))
+    assert call("/api/status")["mapShade"] is False, "lights off: day"
+    nav = (ROOT / "apps/nav/nav.js").read_text()
+    assert "const shade = !!state.mapShade && !state.theme?.dark;" in nav and nav.count("state.mapShade = !!st") == 2
+    print("5c) the map's shade for light skins only with a fixed brightness - with auto-dim the map dims exactly like the menus")
 finally:
     b.terminate(); b.wait(5)
 

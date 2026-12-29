@@ -314,9 +314,11 @@ function resetMarkers() {
   if (state.dest) { state.destMarker?.remove(); state.destMarker = new maplibregl.Marker({ element: destEl(state.theme) }).setLngLat(state.dest.lnglat).addTo(state.map); }
 }
 
+// the extra shade over a light skin's map at night: when the bridge says so (bin/hu-bridge.py map_shade - not
+// while the screen dimmer already dims everything for the night, or the map came out darker than the menus)
 function applyNight() {
-  const night = state.settings?.nightAuto && state.night && !state.theme?.dark;
-  $('nightveil').classList.toggle('hidden', !night);
+  const shade = !!state.mapShade && !state.theme?.dark;
+  $('nightveil').classList.toggle('hidden', !shade);
 }
 
 // ------------------------------------------------------------------ GPS
@@ -1136,7 +1138,7 @@ function guide() {
   $('manDist').textContent = fmtDist(toNext, state.units);
   showManText(phrase(next));
   // (focus mode: the turn after the next one, further out - one glance, two turns)
-  $('thenRow').textContent = then && toNext < (state.focus ? 1600 : 600) ? t('nav.then', { text: phrase(then) }) : (next.streets[0] ? t('nav.on_street', { street: next.streets[0] }) : '');
+  showThenText(then && toNext < (state.focus ? 1600 : 600) ? t('nav.then', { text: phrase(then) }) : (next.streets[0] ? t('nav.on_street', { street: next.streets[0] }) : ''));
   const base = rt.summary.time * (remaining / (total || 1)); state.etaBase = base;
   const secs = base * (state.etaAdj || 1);          // (traffic on the way since the route was made: trafficCheck)
   trafficCheck(remaining);
@@ -1172,6 +1174,29 @@ function showManText(text) {
   el.textContent = text.replace(/\//g, '/\u200b');
   let px = parseFloat(getComputedStyle(el).fontSize) || 22;
   while (el.scrollHeight > el.clientHeight + 1 && px > 16) { px -= 1; el.style.fontSize = px + 'px'; }
+}
+
+// The gray line under the instruction ("Then: ...", "on I 45"): always one line. One that doesn't fit shows its
+// start for THEN_PAUSE s, scrolls left at THEN_SPEED px/s until its end is in view, holds THEN_HOLD s so the
+// last words can be read, then starts over - instead of wrapping onto a second line and running into the
+// arrival row (Dec 28: "Then: Bear left onto Interstate 45 North Frontage Road." printed over "5:45 PM").
+// Restarted only when the text, or focus mode (a bigger size), changes - not at every GPS fix.
+const THEN_PAUSE = 5, THEN_SPEED = 40, THEN_HOLD = 1.5;
+function showThenText(text) {
+  const row = $('thenRow'), key = `${text}|${state.focus ? 1 : 0}`;
+  if (row.dataset.fit === key) return;
+  let span = row.firstElementChild;
+  if (!span) { row.textContent = ''; span = document.createElement('span'); row.appendChild(span); }
+  span.getAnimations().forEach(a => a.cancel());
+  span.textContent = text;
+  if (!row.clientWidth) return;                          // (panel not on screen yet: measured at the next fix)
+  row.dataset.fit = key;
+  const over = Math.ceil(span.offsetWidth - row.clientWidth);
+  if (over <= 1) return;                                 // fits: stays still
+  const move = over / THEN_SPEED, total = THEN_PAUSE + move + THEN_HOLD;
+  span.animate([{ transform: 'translateX(0)', offset: 0 }, { transform: 'translateX(0)', offset: THEN_PAUSE / total },
+                { transform: `translateX(${-over}px)`, offset: (THEN_PAUSE + move) / total }, { transform: `translateX(${-over}px)`, offset: 1 }],
+               { duration: total * 1000, iterations: Infinity });
 }
 
 // What's said for a maneuver: a heads-up at a set distance ("In half a mile, ...": the same words every time,
@@ -1991,7 +2016,7 @@ async function main() {
     if (!PREVIEW) requestAnimationFrame(frame);       // the arrow and camera, every frame
     const st = await api('/api/status').catch(() => null);
     if (st && !st.maps.basemap) $('nomaps').classList.remove('hidden');
-    state.night = !!st?.night; applyNight(); uploadBadge(st?.uploads);
+    state.night = !!st?.night; state.mapShade = !!st?.mapShade; applyNight(); uploadBadge(st?.uploads);
     if (params.get('route')) {
       const [a, b] = params.get('route').split(';').map(s => s.split(',').map(Number));
       state.pos = a;
@@ -2017,7 +2042,7 @@ async function main() {
   }, 120000);
   setInterval(async () => {
     const st = await api('/api/status').catch(() => null); if (!st) return;
-    state.night = !!st.night; applyNight();
+    state.night = !!st.night; state.mapShade = !!st.mapShade; applyNight();
     state.audioLead = +(st.audio?.lead || 0);          // Bluetooth headphones: their sound comes this much later
     showContactsChip(st.contactsSync); uploadBadge(st.uploads);
     if (st.theme && st.theme !== state.theme?.id && !PREVIEW && !params.get('theme')) setTheme(st.theme, false);   // day/night skins: sunrise/sunset

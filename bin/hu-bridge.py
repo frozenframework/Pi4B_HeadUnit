@@ -1874,6 +1874,17 @@ def night_now():
     except Exception: return False, "none"
     return bool(sun["night"]) and sun["clock_ok"], "sun"
 
+def map_shade():
+    """The map's extra shade for light skins at night (Settings > "Dim light skins at night"): only when the screen
+    dimmer isn't already dimming the whole screen for the night (Display > "Auto-dim with headlights" on). With
+    both, the map got the dimmer's night level and the shade on top - darker than the menus around it with the
+    headlights on and the day skin (Miata, Dec 28). The shade is for a fixed brightness, where a white map would
+    glare at night."""
+    s = settings()
+    if not s.get("nightAuto"): return False
+    disp = {**DEFAULT_SETTINGS["display"], **(s.get("display") or {})}
+    return night_now()[0] and not disp.get("auto")
+
 async def sun_api(request):
     return web.json_response(await asyncio.get_running_loop().run_in_executor(None, sun_info))
 
@@ -2248,7 +2259,7 @@ async def status(request):
                  "routingPrep": read_json(ROUTING_STATUS, {}) if ROUTING_TAR.exists() else {}},
         "gps": {**gps.info(), "plugged": usb_gps_plugged(C("SYS_USB", "/sys/bus/usb/devices")),
                 "setup": gps_setup()}, "power": st, "radio": radio.status(), "sources": sources(), "theme": settings().get("theme"),
-        "vehicle": C("VEHICLE_NAME", ""), "fuel": FUEL_TYPE, "night": night_now()[0], "version": VERSION,
+        "vehicle": C("VEHICLE_NAME", ""), "fuel": FUEL_TYPE, "night": night_now()[0], "mapShade": map_shade(), "version": VERSION,
         "dayNight": settings().get("dayNight", False), "contactsSync": contacts_sync_now(), "uploads": _up["waiting"],
         "audio": {"lead": round(router.lead, 2) if AUDIO_ROUTE else 0, "bt": _bt["route"].get("bt", [])}})
 
