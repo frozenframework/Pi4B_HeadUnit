@@ -208,7 +208,9 @@ To change settings later: edit `/etc/headunit/headunit.conf`, then re-run `sudo 
 **Day and night skins:** *Settings → Map skin → Day and night skins* picks one skin for daylight and one
 for after dark. The head unit works out sunrise and sunset itself from the GPS position and the clock
 (no internet needed) and switches the map, the head-unit screens and Hudiy (and with it CarPlay /
-Android Auto's day or night look) at those times.
+Android Auto's day or night look) at those times. The change glides over about 2 seconds instead of
+blinking: the map's colours slide to the other skin's while the menus fade along, and the labels and icons
+fade out and back in with the other skin's fonts (the map isn't reloaded). Hudiy and CarPlay switch at once.
 
 ## 2. Maps (whole US or Texas + neighbors; update any time)
 
@@ -394,7 +396,9 @@ How the power sequence works:
 ### Screen dimming (all vehicles)
 Head Unit Settings → **Display**: a brightness slider, or auto-dim with separate **Day** and **Night**
 levels that switch on the dash-light (headlight) wire - or, until that wire has been seen on once (no
-CarPiHAT yet, or it isn't connected), at sunset and sunrise where the car last had a GPS fix.
+CarPiHAT yet, or it isn't connected), at sunset and sunrise where the car last had a GPS fix. The switch
+eases over 2.5 seconds instead of jumping (backlight and overlay; over HDMI DDC it changes in one step);
+moving the slider applies at once.
 `hu-dimmer` picks the best method each screen supports:
 
 | Screen | Method | What it changes |

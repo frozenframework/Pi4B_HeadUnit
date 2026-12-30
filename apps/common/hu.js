@@ -23,22 +23,48 @@ export async function loadThemes() {
 // layer over the map that's tucked away.) Polling loops skip their work when it isn't, to save the Pi.
 export const onScreen = () => !document.hidden && !(window.frameElement && window.frameElement.hidden);
 
-// Day and night skins: the bridge switches the skin at sunrise / sunset; open screens follow along.
+// A skin change glides this long (ms): the map (nav.js morphTo), the menus (applyUiTheme), the screen (bin/hu-dimmer.py)
+export const THEME_FADE = 2000;
+
+// Day and night skins: the bridge switches the skin at sunrise / sunset; open screens follow along, gliding. An app
+// open over the map hears it from the map's screen at once (nav.js setTheme), not at its next look.
 export function followTheme(onChange, every = 20000) {
-  setInterval(async () => {
+  const look = async () => {
     const s = await api('/api/settings').catch(() => null);
-    if (s?.theme && s.theme !== document.documentElement.dataset.theme) { await applyUiTheme(s.theme); onChange?.(s); }
-  }, every);
+    if (s?.theme && s.theme !== document.documentElement.dataset.theme) { await applyUiTheme(s.theme, THEME_FADE); onChange?.(s); }
+  };
+  setInterval(look, every);
+  addEventListener('message', (e) => { if (e.origin === location.origin && e.data?.huTheme) look(); });
 }
 
-export async function applyUiTheme(id) {
+// The skin's colours as typed colours, so the browser can blend them (plain custom properties would jump): done before
+// the first colours are set, so the first change can glide too. (An older browser without it: they change at once.)
+let colorsTyped = null;
+function typeColors(names) {
+  if (colorsTyped === null) {
+    colorsTyped = !!window.CSS?.registerProperty;
+    for (const k of colorsTyped ? names : []) {
+      try { CSS.registerProperty({ name: `--${k}`, syntax: '<color>', inherits: true, initialValue: 'black' }); } catch (e) { /* already */ }
+    }
+  }
+  return colorsTyped;
+}
+let fadeTimers = [];
+// fade (ms): glide from the skin on screen (hu.css .hu-fade), the font changing halfway (with the map's labels);
+// none (opening a screen, or a skin picked in Settings itself): at once
+export async function applyUiTheme(id, fade = 0) {
   const themes = await loadThemes();
   const t = themes.find(x => x.id === id) || themes[0];
-  const s = document.documentElement.style;
+  const root = document.documentElement, s = root.style;
+  const glide = typeColors(Object.keys(t.ui)) && fade > 0 && !!root.dataset.theme && root.dataset.theme !== t.id;
+  fadeTimers.forEach(clearTimeout); fadeTimers = [];
+  if (glide) { s.setProperty('--fade', `${fade}ms`); root.classList.add('hu-fade'); } else root.classList.remove('hu-fade');
   for (const [k, v] of Object.entries(t.ui)) s.setProperty(`--${k}`, v);
-  s.setProperty('--font', `"${t.font}"`);
-  document.documentElement.dataset.theme = t.id;
-  document.documentElement.dataset.dark = t.dark ? '1' : '0';
+  const font = () => s.setProperty('--font', `"${t.font}"`);
+  if (glide) fadeTimers.push(setTimeout(font, fade / 2), setTimeout(() => root.classList.remove('hu-fade'), fade + 200));
+  else font();
+  root.dataset.theme = t.id;
+  root.dataset.dark = t.dark ? '1' : '0';
   return t;
 }
 

@@ -1,5 +1,8 @@
 #map { position: absolute; inset: 0; }
-#nightveil { position: absolute; inset: 0; background: #000; opacity: .35; pointer-events: none; z-index: 2; }
+/* the night shade over a light skin's map (nav.js applyNight): fades in and out with a skin change (THEME_FADE 2 s) */
+#nightveil { position: absolute; inset: 0; background: #000; opacity: 0; visibility: hidden; pointer-events: none; z-index: 2;
+  transition: opacity 2s ease-in-out, visibility 0s linear 2s; }
+#nightveil.on { opacity: .35; visibility: visible; transition: opacity 2s ease-in-out, visibility 0s; }
 .maplibregl-ctrl-attrib { font-size: 11px; opacity: .6; }
 
 #guide { position: absolute; left: 10px; top: 10px; bottom: 10px; width: 330px; z-index: 5; padding: 14px 16px;
@@ -108,6 +111,7 @@ body.view-chase .hu-vehicle svg { transform: scale(1.45); }       /* lying on a 
 #viewBtn.on { border-color: var(--accent); color: var(--accent); }
 body.navigating #viewBtn { left: 352px; }
 .hu-vehicle svg { width: 100%; height: 100%; }
+.hu-vehicle path, .hu-dest circle { transition: fill 2s ease-in-out, stroke 2s ease-in-out; }   /* a skin change glides them (THEME_FADE) */
 .hu-dest { width: 34px; height: 34px; }
 
 .clean #speedo, .clean #fabs, .clean #fabRow, .clean #viewBtn, .clean .maplibregl-ctrl-attrib, .clean #guide { display: none !important; }

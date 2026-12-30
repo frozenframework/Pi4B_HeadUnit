@@ -15,6 +15,10 @@ Settings (Head Unit Settings > Display) live in ~/.config/headunit/settings.json
          not connected), after sunset / before sunrise instead (bin/hu_sun.py, at the last GPS position):
          the map's skins followed the sun, the screen stayed at its day level all night (1.2.70)
   day / night  the two auto levels; method: auto | backlight | ddc | overlay
+
+Day <-> night (auto): the screen eases to the other level over RAMP_S seconds instead of jumping, like the map's skin
+change (apps/nav/nav.js morphTo). A level changed in Settings applies at once; so does every change over DDC (each
+one is a slow command to the screen).
 """
 import json, os, shutil, subprocess, sys, time, logging
 from pathlib import Path
@@ -27,6 +31,9 @@ POWER_STATE = Path(os.environ.get("POWER_STATE_FILE", "/run/headunit/state.json"
 BACKLIGHT_DIR = Path(os.environ.get("HU_BACKLIGHT_DIR", "/sys/class/backlight"))
 DEFAULTS = {"level": 100, "auto": True, "day": 100, "night": 45, "method": "auto"}
 MIN_LEVEL = {"backlight": 5, "ddc": 5, "overlay": 20}     # never dim to an unreadable black screen
+RAMP_S = float(os.environ.get("HU_DIM_RAMP_S", "2.5"))     # day <-> night: eased over this long (0: at once)
+RAMP_EVERY = {"backlight": 0.04, "overlay": 0.04}          # s between steps while easing (25 a second); others: no easing
+TICK = 0.25                                                # s between looks at the settings and the lights otherwise
 
 def read_json(p, default):
     try: return json.loads(Path(p).read_text())
@@ -124,7 +131,9 @@ class Overlay:
         self.alpha = a
         if a <= 0.001: self.win.hide()
         else:
-            self.win.show_all(); self.win.input_shape_combine_region(self.cairo.Region()); self.win.queue_draw()
+            if not self.win.get_visible():               # (easing: shown once, then only redrawn)
+                self.win.show_all(); self.win.input_shape_combine_region(self.cairo.Region())
+            self.win.queue_draw()
 
 def pick(method):
     order = {"auto": [Backlight, DDC, Overlay], "backlight": [Backlight], "ddc": [DDC], "overlay": [Overlay]}[method]
@@ -138,19 +147,39 @@ def pick(method):
 
 # ---------------------------------------------------------------- loop
 class Dimmer:
-    def __init__(self, method_obj, errors=()):
-        self.m, self.errors, self.applied = method_obj, list(errors), None
+    def __init__(self, method_obj, errors=(), clock=time.monotonic):
+        self.m, self.errors, self.clock = method_obj, list(errors), clock
+        self.applied = self.seen = self.src = self.cfg = None   # the level asked for; the day/night verdict and settings behind it
+        self.shown, self.ramp = None, None             # the level on the screen; (from, to, started) while easing
+    def show(self, pct):
+        pct = int(round(pct))
+        if pct != self.shown: self.m.set(pct); self.shown = pct
     def step(self):
         d = display_settings()
         night, src = night_now()
         want = max(MIN_LEVEL[self.m.name], target_level(d, night))
-        if (want, night, src) != (self.applied, getattr(self, "seen", None), getattr(self, "src", None)):
-            if want != self.applied: self.m.set(want)
+        cfg = (d.get("auto"), d.get("day"), d.get("night"), d.get("level"))
+        if (want, night, src) != (self.applied, self.seen, self.src):
+            if want != self.applied:
+                flip = d.get("auto") and self.seen is not None and night != self.seen and cfg == self.cfg   # day <-> night alone
+                if flip and RAMP_S > 0 and self.m.name in RAMP_EVERY and self.shown is not None:
+                    self.ramp = (self.shown, want, self.clock())
+                else:
+                    self.ramp = None; self.show(want)
             self.applied, self.seen, self.src = want, night, src
             STATUS.parent.mkdir(parents=True, exist_ok=True)
             STATUS.write_text(json.dumps({"method": self.m.name, "label": self.m.label, "applied": want, "night": night, "from": src,
                                           "min": MIN_LEVEL[self.m.name], "notes": self.errors, "t": time.time()}))
+        self.cfg = cfg
+        if self.ramp:
+            a, b, t0 = self.ramp
+            k = min(1.0, (self.clock() - t0) / RAMP_S)
+            self.show(a + (b - a) * k * k * (3 - 2 * k))     # eased: starts and ends gently
+            if k >= 1: self.ramp = None
         return True
+    def every(self):
+        """Seconds to the next step: quick while easing, else TICK."""
+        return RAMP_EVERY[self.m.name] if self.ramp else TICK
 
 def main():
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -164,10 +193,14 @@ def main():
         sys.exit("no dimming method available")
     dim = Dimmer(m, errs)
     if isinstance(m, Overlay):                # GTK main loop drives the overlay; poll settings from it
-        m.GLib.timeout_add(250, dim.step); dim.step(); m.Gtk.main()
+        def tick():
+            try: dim.step()
+            finally: m.GLib.timeout_add(int(dim.every() * 1000), tick)     # (a failed step doesn't stop the dimmer)
+            return False
+        tick(); m.Gtk.main()
     else:
         while True:
-            dim.step(); time.sleep(0.25)
+            dim.step(); time.sleep(dim.every())
 
 if __name__ == "__main__":
     main()

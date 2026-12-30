@@ -12,8 +12,11 @@
 :root {
   --bg: #07060d; --panel: #120f22; --text: #f5f7ff; --muted: #8b86b8;
   --accent: #00f0ff; --accent2: #ff2fb3; --warn: #f5f749; --font: "Rajdhani";
-  --radius: 14px; --tap: 64px;
+  --radius: 14px; --tap: 64px; --fade: 2s;
 }
+/* a skin change while a screen is open (hu.js applyUiTheme): the colours glide, with the map's (nav.js THEME_FADE) */
+:root.hu-fade { transition: --bg var(--fade) ease-in-out, --panel var(--fade) ease-in-out, --text var(--fade) ease-in-out, --muted var(--fade) ease-in-out,
+  --accent var(--fade) ease-in-out, --accent2 var(--fade) ease-in-out, --warn var(--fade) ease-in-out; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
   font-family: var(--font), system-ui, sans-serif; font-weight: 500; font-size: 22px; }

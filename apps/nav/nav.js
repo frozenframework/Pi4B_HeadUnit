@@ -2,7 +2,7 @@
 // Map: MapLibre + Protomaps PMTiles. Routing/search: hu-bridge (Valhalla + SQLite). GPS: gpsd via SSE.
 import * as maplibregl from '../lib/maplibre-gl.mjs';
 import { Protocol } from '../lib/pmtiles.mjs';
-import { api, getSettings, saveSettings, loadThemes, applyUiTheme, logEvent, fmtDist, fmtTime, toast, icons, onHudiy, contactsProgressText, hideToast } from '../common/hu.js';
+import { api, getSettings, saveSettings, loadThemes, applyUiTheme, THEME_FADE, logEvent, fmtDist, fmtTime, toast, icons, onHudiy, contactsProgressText, hideToast } from '../common/hu.js';
 import { initI18n, t, has, langTag } from '../common/i18n.js';
 import { setupTrack } from './track.js';
 
@@ -95,28 +95,42 @@ function sayDist(m) {
 function vehicleEl(t) {
   const el = document.createElement('div'); el.className = 'hu-vehicle';
   el.innerHTML = `<svg viewBox="0 0 54 54"><defs><filter id="vg" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.5"/></filter></defs>
-    <path d="M27 6 L44 46 L27 37 L10 46 Z" fill="${t.vehicle.fill}" opacity=".55" filter="url(#vg)"/>
-    <path d="M27 6 L44 46 L27 37 L10 46 Z" fill="${t.vehicle.fill}" stroke="${t.vehicle.stroke}" stroke-width="2.5" stroke-linejoin="round"/></svg>`;
-  return el;
+    <path class="vglow" d="M27 6 L44 46 L27 37 L10 46 Z" opacity=".55" filter="url(#vg)"/>
+    <path class="vbody" d="M27 6 L44 46 L27 37 L10 46 Z" stroke-width="2.5" stroke-linejoin="round"/></svg>`;
+  return paintMarker(el, t);
 }
 function destEl(t) {
   const el = document.createElement('div'); el.className = 'hu-dest';
-  el.innerHTML = `<svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="11" fill="${t.route.color}" stroke="${t.ui.bg}" stroke-width="4"/><circle cx="17" cy="17" r="4" fill="${t.ui.bg}"/></svg>`;
+  el.innerHTML = `<svg viewBox="0 0 34 34"><circle class="dring" cx="17" cy="17" r="11" stroke-width="4"/><circle class="ddot" cx="17" cy="17" r="4"/></svg>`;
+  return paintMarker(el, t);
+}
+// the arrow's and the destination's colours (as styles: a skin change glides them, nav.css)
+function paintMarker(el, t) {
+  const set = (sel, fill, stroke) => { const p = el.querySelector(sel); if (!p) return; p.style.fill = fill; if (stroke) p.style.stroke = stroke; };
+  set('.vglow', t.vehicle.fill); set('.vbody', t.vehicle.fill, t.vehicle.stroke);
+  set('.dring', t.route.color, t.ui.bg); set('.ddot', t.ui.bg);
   return el;
+}
+// our layers' colours in a skin: the add* functions and a skin change (morphTo) both take them from here
+function ownPaint(t) {
+  const f = fuelColors(t);
+  return { 'hu-route-glow': { 'line-color': t.route.glow }, 'hu-route-casing': { 'line-color': t.route.casing }, 'hu-route-line': { 'line-color': t.route.color },
+    'hu-opts-casing': { 'line-color': t.route.casing }, 'hu-opts-line': { 'line-color': t.route.color },
+    'hu-fuel': { 'text-color': f.fg, 'text-halo-color': t.ui.bg } };
 }
 
 function addRouteLayers() {
-  const map = state.map, t = state.theme;
+  const map = state.map, c = ownPaint(state.theme);
   if (map.getSource('hu-route')) return;
   map.addSource('hu-route', { type: 'geojson', data: routeGeo() });
   const w = (k) => ['interpolate', ['exponential', 1.5], ['zoom'], 8, 3 * k, 13, 6 * k, 17, 16 * k];
   const before = map.getLayer('roads_labels_minor') ? 'roads_labels_minor' : undefined;
   map.addLayer({ id: 'hu-route-glow', type: 'line', source: 'hu-route', layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': t.route.glow, 'line-width': w(2.6), 'line-blur': 8, 'line-opacity': 0.55 } }, before);
+    paint: { ...c['hu-route-glow'], 'line-width': w(2.6), 'line-blur': 8, 'line-opacity': 0.55 } }, before);
   map.addLayer({ id: 'hu-route-casing', type: 'line', source: 'hu-route', layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': t.route.casing, 'line-width': w(1.45) } }, before);
+    paint: { ...c['hu-route-casing'], 'line-width': w(1.45) } }, before);
   map.addLayer({ id: 'hu-route-line', type: 'line', source: 'hu-route', layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': t.route.color, 'line-width': w(1) } }, before);
+    paint: { ...c['hu-route-line'], 'line-width': w(1) } }, before);
 }
 function routeGeo() {
   if (!state.route) return { type: 'FeatureCollection', features: [] };
@@ -167,7 +181,6 @@ function addFuelLayer() {
   if (!map.getSource('hu-fuel')) map.addSource('hu-fuel', { type: 'geojson', data: fuelData || EMPTY_FC });
   // names in the skin's place-label font, in the icon's colour (the skin's own POI colours hide unknown kinds)
   const font = (map.getLayer('pois') && map.getLayoutProperty('pois', 'text-font')) || ['Saira Condensed Regular'];
-  const color = fuelColors(t).fg, halo = t.ui.bg;
   const before = map.getLayer('places_subplace') ? 'places_subplace' : undefined;
   map.addLayer({ id: 'hu-fuel', type: 'symbol', source: 'hu-fuel', minzoom: FUEL_MINZOOM,
     layout: { 'icon-image': ['case', ['==', ['get', 'diesel'], 1], 'hu-fuel-d', 'hu-fuel'],
@@ -175,7 +188,7 @@ function addFuelLayer() {
       'symbol-sort-key': ['case', ['==', ['get', 'diesel'], 1], 0, 1],
       'text-field': ['step', ['zoom'], '', 15, ['get', 'name']], 'text-font': font, 'text-size': 13,
       'text-anchor': 'top', 'text-offset': [0, 1.3], 'text-optional': true, 'text-max-width': 8 },
-    paint: { 'text-color': color, 'text-halo-color': halo, 'text-halo-width': 1.6 } }, before);
+    paint: { ...ownPaint(t)['hu-fuel'], 'text-halo-width': 1.6 } }, before);
 }
 // the stations around the view (a margin around it, so driving on doesn't ask again every moment)
 function refreshFuel(force = false) {
@@ -292,17 +305,159 @@ async function openFuel() {
   logEvent('fuel_list', { along: r.along.length, near: r.near.length, nav: !!state.route });
 }
 
+// ------------------------------------------------------------------ changing skins
+// A skin change (day / night skins at sunrise and sunset, or one picked) glides instead of reloading the map: its
+// colours slide to the new skin's in THEME_FADE ms, the menus with them (common/hu.js applyUiTheme; the screen's
+// brightness eases on its own signal, bin/hu-dimmer.py). What can't slide - the label fonts, the icons, colours picked
+// per feature (land, parks, place names) and a layer only one skin has - fades out in the first half, changes in one go
+// (one re-read of the map tiles, the ones on screen staying up meanwhile) and fades back in. Before (1.2.93) the whole
+// map was thrown away and drawn again: a blink, and more work for the Pi. A different kind of map: reloaded as before.
+const FADE_HALF = THEME_FADE / 2, FADE_WAIT = 2500;        // ms: half the glide; the longest wait for the re-read tiles
+const OPACITY = { fill: ['fill-opacity'], line: ['line-opacity'], symbol: ['text-opacity', 'icon-opacity'], circle: ['circle-opacity', 'circle-stroke-opacity'],
+  'fill-extrusion': ['fill-extrusion-opacity'], background: ['background-opacity'], raster: ['raster-opacity'], heatmap: ['heatmap-opacity'] };
+const BY_FEATURE = /\["(get|has|!has|properties|feature-state|geometry-type|id|line-progress|accumulated)"|"property"\s*:/;
+const byFeature = (v) => v != null && typeof v === 'object' && BY_FEATURE.test(JSON.stringify(v));   // (MapLibre can't slide those)
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const isOwn = (id) => id.startsWith('hu-');                 // our layers and sources: route, route choices, gas, cameras
+const usesImages = (l) => 'icon-image' in (l.layout || {}) || Object.keys(l.paint || {}).some(k => k.endsWith('-pattern'));
+const wait = (ms) => new Promise(r => setTimeout(r, ms));
+let morphSeq = 0;
+
+// What changes from the map as it is now (cur: map.getStyle()) to a skin's style; null: not the same kind of map.
+// glide: [layer, property, value] that slide; swap: changes made halfway; hide: layers faded out and back in around
+// them; add / drop: layers only the new / the old skin has.
+function morphPlan(cur, next, spriteChanged) {
+  if (!same(cur.glyphs, next.glyphs) || ['light', 'sky', 'terrain', 'projection'].some(k => k in next && !same(cur[k], next[k]))) return null;
+  for (const [id, s] of Object.entries(next.sources || {})) {
+    const c = cur.sources?.[id];
+    if (!c || c.type !== s.type || c.url !== s.url || !same(c.tiles, s.tiles)) return null;
+  }
+  const base = cur.layers.filter(l => !isOwn(l.id)), have = new Map(base.map(l => [l.id, l])), want = new Set(next.layers.map(l => l.id));
+  if (!same(base.filter(l => want.has(l.id)).map(l => l.id), next.layers.filter(l => have.has(l.id)).map(l => l.id))) return null;   // (another order)
+  const plan = { glide: [], swap: [], hide: [], add: [], drop: [], next: new Map(next.layers.map(l => [l.id, l])) };
+  const keys = (a, b) => new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
+  next.layers.forEach((n, i) => {
+    const ops = OPACITY[n.type] || [], c = have.get(n.id);
+    const hideable = (l) => ops.every(op => !byFeature(l?.paint?.[op]));
+    if (!c) {                                               // only in the new skin: added halfway, then faded in
+      const after = next.layers.slice(i + 1).find(l => have.has(l.id)), hidden = hideable(n);
+      plan.add.push({ spec: hidden ? { ...n, paint: { ...n.paint, ...Object.fromEntries(ops.map(op => [op, 0])) } } : n,
+                      before: after ? after.id : cur.layers.find(l => isOwn(l.id))?.id });
+      if (hidden) plan.hide.push({ id: n.id, ops, to: n.paint || {}, added: true });
+      return;
+    }
+    if (c.type !== n.type || c.source !== n.source || c['source-layer'] !== n['source-layer']) { plan.bad = n.id; return; }
+    const s = { id: n.id, layout: {}, paint: {} }, glide = [];
+    if (!same(c.filter, n.filter)) s.filter = n.filter ?? null;
+    if ((c.minzoom ?? 0) !== (n.minzoom ?? 0) || (c.maxzoom ?? 24) !== (n.maxzoom ?? 24)) s.zoom = [n.minzoom ?? 0, n.maxzoom ?? 24];
+    for (const k of keys(c.layout, n.layout)) if (!same(c.layout?.[k], n.layout?.[k])) s.layout[k] = n.layout?.[k];
+    for (const k of keys(c.paint, n.paint)) {
+      if (k.endsWith('-transition')) continue;
+      const a = c.paint?.[k], b = n.paint?.[k];
+      if (same(a, b)) continue;
+      if (byFeature(a) || byFeature(b)) s.paint[k] = b; else glide.push([n.id, k, b]);
+    }
+    const swap = 'filter' in s || s.zoom || Object.keys(s.layout).length || Object.keys(s.paint).length || (spriteChanged && usesImages(n));
+    const hide = swap && hideable(c) && hideable(n);
+    plan.glide.push(...(hide ? glide.filter(([, k]) => !ops.includes(k)) : glide));
+    if (swap) plan.swap.push(s);
+    if (hide) plan.hide.push({ id: n.id, ops, to: n.paint || {} });
+  });
+  if (plan.bad) return null;
+  for (const c of base) if (!want.has(c.id)) {
+    const ops = OPACITY[c.type] || [];
+    plan.drop.push({ id: c.id, ops: ops.every(op => !byFeature(c.paint?.[op])) ? ops : [] });
+  }
+  return plan;
+}
+
+// a skin's icon sheet (apps/sprites/<skin>/sprite.json + .png), cut into images for map.updateImage
+async function spriteImages(url) {
+  const sfx = state.map.getPixelRatio() > 1 ? '@2x' : '';
+  const [idx, png] = await Promise.all([fetch(`${url}${sfx}.json`).then(r => r.json()), fetch(`${url}${sfx}.png`).then(r => r.blob()).then(b => createImageBitmap(b))]);
+  const c = document.createElement('canvas'); c.width = png.width; c.height = png.height;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(png, 0, 0);
+  return Object.fromEntries(Object.entries(idx).map(([id, r]) => [id, { width: r.width, height: r.height, data: new Uint8Array(g.getImageData(r.x, r.y, r.width, r.height).data.buffer) }]));
+}
+
+// the tiles read again (counted from the next frame: until then the map hasn't started on them); at most FADE_WAIT ms
+function tilesReady(map) {
+  const t0 = performance.now();
+  return new Promise(res => {
+    let started = false;
+    const check = () => { const ms = performance.now() - t0; if (map.areTilesLoaded() || ms > FADE_WAIT) res(Math.round(ms)); else setTimeout(check, 100); };
+    const go = () => { if (!started) { started = true; setTimeout(check, 50); } };
+    map.once('render', go); setTimeout(go, 300);           // (the page not being drawn just now: no frame to wait for)
+  });
+}
+
+// Glide to skin t. Returns once the colours are sliding (false: not the same kind of map - reload it); the rest
+// runs on its own, and stops when a newer skin change (morphSeq) takes over - that one starts from wherever this got to.
+async function morphTo(t) {
+  const map = state.map, seq = ++morphSeq, t0 = performance.now();
+  const next = await fetch(`/apps/styles/${t.id}.json`).then(r => r.json()).catch(() => null);
+  if (seq !== morphSeq) return true;
+  let cur = null;
+  try { cur = map.getStyle(); } catch (e) { /* not loaded yet */ }
+  const plan = next && cur?.layers && morphPlan(cur, next, next.sprite !== state.sprite);
+  if (!plan) return false;
+  const slide = { duration: THEME_FADE, delay: 0 }, half = { duration: FADE_HALF, delay: 0 };
+  const paint = (id, k, v, tr) => { map.setPaintProperty(id, `${k}-transition`, tr); map.setPaintProperty(id, k, v); };
+  const own = ['hu-fuel', 'hu-cams'].filter(id => map.getLayer(id));     // (their icons are drawn in the skin's colours)
+  // 1) now: the colours start sliding, what can't slide starts fading out
+  for (const [id, k, v] of plan.glide) paint(id, k, v, slide);
+  for (const [id, p] of Object.entries(ownPaint(t))) if (map.getLayer(id)) for (const [k, v] of Object.entries(p)) paint(id, k, v, slide);
+  for (const h of plan.hide) if (!h.added) for (const op of h.ops) paint(h.id, op, 0, half);
+  for (const d of plan.drop) for (const op of d.ops) paint(d.id, op, 0, half);
+  for (const id of own) for (const op of OPACITY.symbol) paint(id, op, 0, half);
+  for (const m of [state.vehicle, state.destMarker]) if (m) paintMarker(m.getElement(), t);
+  const icons = next.sprite !== state.sprite ? spriteImages(next.sprite) : null;     // (fetched meanwhile)
+  (async () => {
+    // 2) halfway: all that can't slide, in one go (one re-read of the tiles)
+    await wait(FADE_HALF);
+    const imgs = await icons;
+    if (seq !== morphSeq) return;
+    for (const s of plan.swap) {
+      for (const [k, v] of Object.entries(s.layout)) map.setLayoutProperty(s.id, k, v);
+      if ('filter' in s) map.setFilter(s.id, s.filter);
+      if (s.zoom) map.setLayerZoomRange(s.id, ...s.zoom);
+      for (const [k, v] of Object.entries(s.paint)) map.setPaintProperty(s.id, k, v);
+    }
+    for (const d of plan.drop) map.removeLayer(d.id);
+    for (const a of plan.add) map.addLayer(a.spec, a.before && map.getLayer(a.before) ? a.before : undefined);
+    if (imgs) { for (const [id, img] of Object.entries(imgs)) if (map.hasImage(id)) map.updateImage(id, img); state.sprite = next.sprite; }
+    if (map.hasImage('hu-fuel')) { map.updateImage('hu-fuel', fuelImage(t, false)); map.updateImage('hu-fuel-d', fuelImage(t, true)); }
+    if (map.hasImage('hu-cam')) map.updateImage('hu-cam', camImage(t));
+    const font = plan.next.get('pois')?.layout?.['text-font'];        // (gas station names: in the place-label font)
+    if (font && map.getLayer('hu-fuel') && !same(map.getLayoutProperty('hu-fuel', 'text-font'), font)) map.setLayoutProperty('hu-fuel', 'text-font', font);
+    // 3) the tiles read again with the new fonts and icons: those fade back in
+    const waited = await tilesReady(map);
+    if (seq !== morphSeq) return;
+    for (const h of plan.hide) for (const op of h.ops) paint(h.id, op, h.to[op], half);
+    for (const id of own) for (const op of OPACITY.symbol) paint(id, op, undefined, half);
+    logEvent('skin_fade', { theme: t.id, ms: Math.round(performance.now() - t0), wait: waited, swaps: plan.swap.length + plan.add.length + plan.drop.length });
+  })().catch(e => { logEvent('skin_fade_error', { msg: String(e?.message || e).slice(0, 160) }); if (seq === morphSeq) reloadStyle(t); });
+  return true;
+}
+
+// the old way: the new skin's map from scratch (another kind of map, or a glide that went wrong)
+function reloadStyle(t) {
+  morphSeq++;                                               // (a glide still under way stops)
+  state.map.setStyle(`/apps/styles/${t.id}.json`, { diff: false });
+  state.map.once('style.load', () => { state.sprite = state.map.getStyle().sprite; addFuelLayer(); addCamLayer(); addChoiceLayers(); addRouteLayers(); refreshRoute(); paintChoices(); });
+  resetMarkers();
+  logEvent('skin_reload', { theme: t.id });
+}
+
 async function setTheme(id, persist = true) {
   const themes = await loadThemes();
-  state.theme = themes.find(t => t.id === id) || themes[0];
-  await applyUiTheme(state.theme.id);
-  if (state.map) {
-    state.map.setStyle(`/apps/styles/${state.theme.id}.json`, { diff: false });
-    state.map.once('style.load', () => { addFuelLayer(); addCamLayer(); addChoiceLayers(); addRouteLayers(); refreshRoute(); paintChoices(); });
-    resetMarkers();
-  }
-  if (persist) { state.settings = await saveSettings({ theme: state.theme.id }); }
+  const t = state.theme = themes.find(x => x.id === id) || themes[0];
+  await applyUiTheme(t.id, THEME_FADE);                    // the menus glide with the map
   applyNight();
+  if (state.map && !(await morphTo(t).catch(e => { logEvent('skin_fade_error', { msg: String(e?.message || e).slice(0, 160) }); return false; }))) reloadStyle(t);
+  if (persist) { state.settings = await saveSettings({ theme: t.id }); }
+  // the app open over the map (music, radio, Settings) glides along now, not at its next look (common/hu.js followTheme)
+  document.querySelectorAll('#appLayer iframe').forEach(f => { try { f.contentWindow?.postMessage({ huTheme: t.id }, location.origin); } catch (e) { /* gone */ } });
 }
 
 function resetMarkers() {
@@ -318,7 +473,7 @@ function resetMarkers() {
 // while the screen dimmer already dims everything for the night, or the map came out darker than the menus)
 function applyNight() {
   const shade = !!state.mapShade && !state.theme?.dark;
-  $('nightveil').classList.toggle('hidden', !shade);
+  $('nightveil').classList.toggle('on', shade);            // (fades: nav.css)
 }
 
 // ------------------------------------------------------------------ GPS
@@ -821,7 +976,7 @@ function choiceGeo() {
     properties: { i, sel: i === c.sel } })) };
 }
 function addChoiceLayers() {
-  const map = state.map, t = state.theme;
+  const map = state.map, c = ownPaint(state.theme);
   if (map.getSource('hu-opts')) return;
   map.addSource('hu-opts', { type: 'geojson', data: choiceGeo() });
   const sel = (a, b) => ['case', ['get', 'sel'], a, b];
@@ -829,9 +984,9 @@ function addChoiceLayers() {
   const w = (k, o) => ['interpolate', ['exponential', 1.5], ['zoom'], 8, sel(3 * k, 3 * o), 13, sel(6 * k, 6 * o), 17, sel(16 * k, 16 * o)];
   const before = map.getLayer('hu-route-glow') ? 'hu-route-glow' : map.getLayer('roads_labels_minor') ? 'roads_labels_minor' : undefined;
   map.addLayer({ id: 'hu-opts-casing', type: 'line', source: 'hu-opts', layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': sel(1, 0) },
-    paint: { 'line-color': t.route.casing, 'line-width': w(1.45, 1.2), 'line-opacity': sel(1, 0.8) } }, before);
+    paint: { ...c['hu-opts-casing'], 'line-width': w(1.45, 1.2), 'line-opacity': sel(1, 0.8) } }, before);
   map.addLayer({ id: 'hu-opts-line', type: 'line', source: 'hu-opts', layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': sel(1, 0) },
-    paint: { 'line-color': t.route.color, 'line-width': w(1, 0.75), 'line-opacity': sel(1, 0.5) } }, before);
+    paint: { ...c['hu-opts-line'], 'line-width': w(1, 0.75), 'line-opacity': sel(1, 0.5) } }, before);
   map.addLayer({ id: 'hu-opts-hit', type: 'line', source: 'hu-opts', paint: { 'line-color': '#000', 'line-width': 30, 'line-opacity': 0 } }, before);
   map.on('click', 'hu-opts-hit', (e) => {
     if (!state.choice) return;
@@ -2008,6 +2163,7 @@ async function main() {
   window.huMap = state.map;
   state.map.on('load', async () => {
     bootMark('drawn');
+    state.sprite = state.map.getStyle().sprite;      // (the icons a skin change starts from: morphTo)
     // "everything is loaded": asked for right here - the map can go idle while the requests below are still
     // out, and an 'idle' that already happened is never reported again (then no greeting, no start-up time)
     const settled = Promise.race([new Promise(r => state.map.once('idle', r)), new Promise(r => setTimeout(r, 10000))]);
